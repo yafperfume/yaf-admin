@@ -985,6 +985,7 @@ const replaceProduct = (p) => { if (!p) return; const i = S.products.findIndex((
 // =====================================================================
 S.pending = [];
 function addPending(op) {
+  if (S.saving) { toast('استنى لحد ما الحفظ يخلص'); return; }
   const P = S.pending;
   if (op.t === 'have') {
     const s = P.find((x) => x.t === 'set' && x.id === op.id);
@@ -1030,7 +1031,10 @@ const opCount = () => S.pending.reduce((a, x) => a + (x.t === 'have' ? Math.abs(
 function renderPbar() {
   const bar = $('#pbar'); if (!bar) return;
   const L = S.lastBatch && S.lastBatch.until > Date.now() ? S.lastBatch : null;
-  if (S.pending.length) {
+  if (S.saving) {
+    bar.className = 'pbar';
+    bar.innerHTML = '<span class="grow">⏳ بيحفظ… استنى ثانية ومتقفلش الصفحة</span>';
+  } else if (S.pending.length) {
     bar.className = 'pbar';
     bar.innerHTML = `<span class="grow">عندك <b>${opCount()}</b> تعديل لسه ماتحفظش</span>
       <button class="btn sm" data-a="pclear">إلغاء الكل</button><button class="btn sm primary" data-a="review">راجع واحفظ</button>`;
@@ -1048,7 +1052,7 @@ window.addEventListener('beforeunload', (e) => { if (S.pending.length) { e.preve
 
 // ---------- شاشة المراجعة ----------
 function openReview() {
-  if (!S.pending.length) return;
+  if (!S.pending.length || S.saving) return;
   // العطور اللي كانت ظاهرة تفضل ظاهرة، حتى لو رقمها رجع زي ما كان
   const ids = [...new Set([...(S.rvIds || []), ...S.pending.filter((x) => x.id).map((x) => x.id)])];
   S.rvIds = ids;
@@ -1097,6 +1101,11 @@ function summarize(ops) {
   return parts.join('، ');
 }
 async function savePending(reason) {
+  if (S.saving) return;
+  S.saving = true; renderPbar();
+  try { await doSave(reason); } finally { S.saving = false; renderPbar(); }
+}
+async function doSave(reason) {
   const ops = [...S.pending];
   const batch = { orders: [], statuses: [], prods: {}, done: [] };
   const touched = new Set();

@@ -49,6 +49,7 @@ function supaApi() {
     async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
     async login(email, password) { return ok(await sb.auth.signInWithPassword({ email, password })).user; },
     async logout() { await sb.auth.signOut(); },
+    async logNote(what, note) { ok(await sb.from('stock_log').insert({ what, note })); },
     async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
     async resetPassword(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     async recipes() { return ok(await sb.from('recipes').select('*')); },
@@ -219,6 +220,7 @@ function demoApi() {
     async session() { return { email: ME }; },
     async login() { return { email: ME }; },
     async logout() { location.reload(); },
+    async logNote(what, note) { log(null, what, null, note); },
     async setPassword() { throw new Error('وضع تجربة'); },
     async resetPassword() { await new Promise((r) => setTimeout(r, 300)); },
     async recipes() { return []; },
@@ -337,6 +339,8 @@ function describe(l) {
     case 'purchase': return `<b>${n}</b> سجّل مصروف: ${note}`;
     case 'import': return `<b>${n}</b> ${note}`;
     case 'sheet': return `<b>${n}</b> ${note}`;
+    case 'batch': return `<b>${n}</b> حفظ: ${note}`;
+    case 'undo': return `<b>${n}</b> تراجع عن: ${note}`;
     case 'purchase_del': return `<b>${n}</b> مسح مصروف: ${note}`;
     case 'sync': return `<b>${n}</b>: ${note}`;
     case 'error': return `<span class="neg">مشكلة في Shopify: ${note}</span>`;
@@ -488,6 +492,7 @@ function render() {
   const v = $('#view');
   const keep = document.activeElement?.id === 'q' ? { s: $('#q').selectionStart } : null;
   v.innerHTML = ({ home: vHome, stock: vStock, orders: vOrders, expenses: vExpenses, report: vReport, settings: vSettings }[S.view])();
+  renderPbar();
   if (keep && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep.s, keep.s); }
 }
 
@@ -546,7 +551,7 @@ function vStock() {
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
   if (q) list = list.filter((p) => (p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')).toLowerCase().includes(q));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
-  return `<div class="sbar"><input id="q" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off">
+  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="قول أو اكتب اللي عندك">🎤 قول أو اكتب</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${weekPlan().length})</span></summary>${planBox(weekPlan())}</details>
   <div class="list">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
@@ -556,7 +561,10 @@ function stockCard(p, sold) {
   const cls = p.have === 0 ? 'out' : p.have <= lowAlert() ? 'low' : '';
   const open = S.open === p.id;
   const cb = cost(p, 'bottle'), ct = cost(p, 'tester');
-  return `<div class="card ${cls}">
+  const pr = project(p), pb = pSold(p.id, 'bottle'), pt = pSold(p.id, 'tester');
+  const haveTxt = pr.have !== p.have ? `<s>${p.have}</s> <span class="pend">${pr.have}</span>` : p.have;
+  const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
+  return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
       <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}
         <div class="p-sub">${esc(p.original || '')}${p.plan_status ? ' · ' + esc(p.plan_status) : ''}${p.tracked ? ' · متتبع' : ''}</div></div>
@@ -565,12 +573,12 @@ function stockCard(p, sold) {
     <div class="ctrs">
       <div class="ctr"><span>عندنا</span><div class="n">
         <button data-a="have" data-id="${p.id}" data-d="-1" aria-label="ناقص">−</button>
-        <b data-a="sethave" data-id="${p.id}" title="اكتب العدد">${p.have}</b>
+        <b data-a="sethave" data-id="${p.id}" title="اكتب العدد">${haveTxt}</b>
         <button class="plus" data-a="have" data-id="${p.id}" data-d="1" aria-label="زيادة">+</button></div></div>
-      <div class="ctr"><span>اتباع زجاجة</span><div class="n"><b>${sold.bottle}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
-      <div class="ctr"><span>اتباع تستر</span><div class="n"><b>${sold.tester}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
+      <div class="ctr"><span>اتباع زجاجة</span><div class="n"><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
+      <div class="ctr"><span>اتباع تستر</span><div class="n"><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
     </div>
-    <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${g1(p.oil_stock_g)} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
+    <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
     ${open ? `<div class="more">
       <div class="g">
         <label>جرامات الزيت في الزجاجة<input type="number" step="0.5" min="0" data-f="oil_g" data-id="${p.id}" value="${p.oil_g ?? ''}"></label>
@@ -587,8 +595,9 @@ function stockCard(p, sold) {
 // ---------- الأوردرات ----------
 function orderCard(o) {
   const items = o.items.map((i) => `${esc(i.title || prod(i.product_id)?.title || '؟')}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`).join('، ');
-  const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
-  return `<div class="card">
+  const ps = pStatus(o.id);
+  const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
+  return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}</span></div>
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
@@ -964,31 +973,336 @@ function numberBox(title, hint, value, cb, step = 1) {
 const run = async (fn) => { try { await fn(); } catch (e) { toast('حصلت مشكلة: ' + e.message); softReload(); } };
 const replaceProduct = (p) => { if (!p) return; const i = S.products.findIndex((x) => x.id === p.id); if (i >= 0) S.products[i] = p; };
 
-async function changeHave(id, d) {
-  const p = prod(id); if (!p || (d < 0 && p.have === 0)) return;
-  const useOil = d > 0 && set('oil_on_plus', 1) === 1 && (p.oil_stock_g || 0) >= (p.oil_g || 15);
-  p.have += d; if (useOil) p.oil_stock_g -= p.oil_g || 15; render();
-  replaceProduct(await API.rpc('adjust_have', { p_id: id, p_delta: d, p_use_oil: useOil }));
-  render(); queuePush([id]);
+// =====================================================================
+// التعديلات المستنية: مفيش حاجة بتتحفظ غير بعد المراجعة والتأكيد
+// ops: {t:'have', id, d} | {t:'set', id, v} | {t:'sell', id, k, n} | {t:'status', oid, to}
+// =====================================================================
+S.pending = [];
+function addPending(op) {
+  const P = S.pending;
+  if (op.t === 'have') {
+    const s = P.find((x) => x.t === 'set' && x.id === op.id);
+    if (s) s.v = Math.max(0, s.v + op.d);
+    else {
+      const h = P.find((x) => x.t === 'have' && x.id === op.id);
+      if (h) h.d += op.d; else P.push({ ...op });
+    }
+  } else if (op.t === 'set') {
+    S.pending = P.filter((x) => !(x.id === op.id && (x.t === 'have' || x.t === 'set')));
+    S.pending.push({ ...op });
+  } else if (op.t === 'sell') {
+    const s = P.find((x) => x.t === 'sell' && x.id === op.id && x.k === op.k);
+    if (s) s.n += op.n; else P.push({ ...op });
+  } else if (op.t === 'status') {
+    S.pending = P.filter((x) => !(x.t === 'status' && x.oid == op.oid));
+    const o = S.orders.find((x) => x.id == op.oid);
+    if (o && o.status !== op.to) S.pending.push({ ...op });
+  }
+  S.pending = S.pending.filter((x) => !(x.t === 'have' && x.d === 0) && !(x.t === 'sell' && x.n <= 0));
+  render();
 }
-async function quickSell(id, kind) {
-  const p = prod(id);
-  if (kind === 'bottle' && p.have === 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); return; }
-  const r = await API.rpc('create_order', { p: { source: 'quick', status: 'delivered', items: [{ product_id: id, kind, qty: 1 }] } });
-  await reload(); queuePush(r.touched);
-  toast(`اتسجل: ${kind === 'tester' ? 'تستر' : 'زجاجة'} ${p.title}`, () => run(async () => {
-    const x = await API.rpc('delete_order', { p_order: r.id }); await reload(); queuePush(x.touched);
-  }));
+const pOps = (id) => S.pending.filter((x) => x.id === id);
+const pSold = (id, k) => S.pending.filter((x) => x.t === 'sell' && x.id === id && x.k === k).reduce((a, x) => a + x.n, 0);
+const pStatus = (oid) => S.pending.find((x) => x.t === 'status' && x.oid == oid)?.to;
+// الأرقام بعد الحفظ (عشان تبان قبل ما تتحفظ)
+function project(p) {
+  const ops = pOps(p.id), g = p.oil_g ?? 15;
+  const s = ops.find((x) => x.t === 'set'), h = ops.find((x) => x.t === 'have');
+  let have = s ? s.v : p.have, oil = +p.oil_stock_g || 0, oilUsed = 0;
+  if (h) {
+    const useOil = h.d > 0 && set('oil_on_plus', 1) === 1 && oil >= g;
+    have = Math.max(0, have + h.d);
+    if (useOil) { oilUsed = Math.min(oil, g * h.d); oil -= oilUsed; }
+  }
+  have = Math.max(0, have - pSold(p.id, 'bottle'));
+  oil = Math.max(0, oil - pSold(p.id, 'tester') * g * set('tester_ml', 10) / set('bottle_ml', 50));
+  return { have, oil, changed: ops.length > 0 };
 }
-async function setStatus(id, st) {
-  const o = S.orders.find((x) => x.id == id); if (!o || o.status === st) return;
-  const go = async () => {
-    const r = await API.rpc('set_order_status', { p_order: o.id, p_status: st });
-    await reload(); queuePush(r.touched);
-    if (st === 'refused' && r.touched?.length) toast('الزجاجات رجعت للمخزون');
+const opCount = () => S.pending.reduce((a, x) => a + (x.t === 'have' ? Math.abs(x.d) : x.t === 'sell' ? x.n : 1), 0);
+
+// ---------- شريط تحت الشاشة: مستني الحفظ / تراجع عن آخر حفظ ----------
+function renderPbar() {
+  const bar = $('#pbar'); if (!bar) return;
+  const L = S.lastBatch && S.lastBatch.until > Date.now() ? S.lastBatch : null;
+  if (S.pending.length) {
+    bar.className = 'pbar';
+    bar.innerHTML = `<span class="grow">عندك <b>${opCount()}</b> تعديل لسه ماتحفظش</span>
+      <button class="btn sm" data-a="pclear">إلغاء الكل</button><button class="btn sm primary" data-a="review">راجع واحفظ</button>`;
+  } else if (L) {
+    const m = Math.ceil((L.until - Date.now()) / 60000);
+    bar.className = 'pbar done';
+    bar.innerHTML = `<span class="grow">اتحفظ: ${esc(L.summary)} <span class="muted">· التراجع متاح ${m} دقيقة</span></span>
+      <button class="btn sm" data-a="undo">تراجع</button>`;
+  } else { bar.className = 'pbar'; bar.innerHTML = ''; }
+  bar.hidden = !bar.innerHTML;
+  document.body.classList.toggle('has-pbar', !bar.hidden);
+}
+setInterval(renderPbar, 30000);
+window.addEventListener('beforeunload', (e) => { if (S.pending.length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- شاشة المراجعة ----------
+function openReview() {
+  if (!S.pending.length) return;
+  const ids = [...new Set(S.pending.filter((x) => x.id).map((x) => x.id))];
+  const rows = ids.map((id) => {
+    const p = prod(id); if (!p) return '';
+    const pr = project(p), lines = [];
+    if (pr.have !== p.have) lines.push(`عندنا: <bdi>${p.have}</bdi> ← <b><bdi>${pr.have}</bdi></b>`);
+    if (Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01) lines.push(`الزيت: <bdi>${g1(p.oil_stock_g)}</bdi> جم ← <b><bdi>${g1(pr.oil)}</bdi></b> جم`);
+    const sb = pSold(id, 'bottle'), st = pSold(id, 'tester');
+    if (sb) lines.push(`اتباع زجاجة: <b>+${sb}</b> · ${money(sb * p.bottle_price)}`);
+    if (st) lines.push(`اتباع تستر: <b>+${st}</b> · ${money(st * p.tester_price)}`);
+    if (!lines.length) lines.push('<span class="muted">مفيش تغيير فعلي</span>');
+    return `<div class="rv-item"><div class="row"><b class="grow"><bdi>${esc(p.title)}</bdi></b><button class="x" data-a="pdrop" data-id="${id}" aria-label="شيل">×</button></div>${lines.map((l) => `<div class="rv-line">${l}</div>`).join('')}</div>`;
+  }).join('');
+  const st = S.pending.filter((x) => x.t === 'status').map((x) => {
+    const o = S.orders.find((y) => y.id == x.oid); if (!o) return '';
+    const back = OUT(o.status) && !OUT(x.to), out = !OUT(o.status) && OUT(x.to);
+    const n = o.items.filter((i) => i.kind === 'bottle').reduce((a, i) => a + i.qty, 0);
+    const extra = back && n ? ` · ${n} زجاجة هترجع للمخزون` : out && n ? ` · ${n} زجاجة هتتخصم من المخزون` : '';
+    return `<div class="rv-item"><div class="row"><b class="grow"><bdi>${esc(o.number || '#' + o.id)}</bdi> ${esc(o.customer || '')}</b><button class="x" data-a="sdrop" data-id="${o.id}" aria-label="شيل">×</button></div>
+      <div class="rv-line">الحالة: ${STATUS[o.status]} ← <b>${STATUS[x.to]}</b>${extra}</div></div>`;
+  }).join('');
+  openModal(`<h3>راجع قبل الحفظ</h3>
+    <p class="muted" style="margin-top:0">ده كل اللي هيتحفظ. لو فيه حاجة غلط دوس × جنبها.</p>
+    <div class="rv">${rows}${st}</div>
+    <label class="muted" style="display:grid;gap:4px;margin-top:10px">ليه؟ (اختياري)<input id="rvReason" placeholder="جرد، بيعة لأحمد، زجاجة اتكسرت…"></label>
+    <div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn" data-a="close">رجوع أعدّل</button><button class="btn primary" id="rvSave">تمام، احفظ (${opCount()})</button></div>`);
+  $('#rvSave').onclick = () => { const r = $('#rvReason').value.trim(); closeModal(); run(() => savePending(r)); };
+}
+
+// ---------- الحفظ ----------
+function summarize(ops) {
+  const parts = [];
+  for (const x of ops) {
+    if (x.t === 'status') { const o = S.orders.find((y) => y.id == x.oid); parts.push(`${o?.number || '#' + x.oid}: ${STATUS[x.to]}`); continue; }
+    const t = prod(x.id)?.title || '؟';
+    if (x.t === 'set') parts.push(`${t} عندنا = ${x.v}`);
+    if (x.t === 'have') parts.push(`${t} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d)}`);
+    if (x.t === 'sell') parts.push(`اتباع ${x.n} ${x.k === 'tester' ? 'تستر' : 'زجاجة'} ${t}`);
+  }
+  return parts.join('، ');
+}
+async function savePending(reason) {
+  const ops = [...S.pending];
+  const batch = { orders: [], statuses: [], prods: {}, done: [] };
+  const touched = new Set();
+  setSync('busy');
+  try {
+    const ids = [...new Set(ops.filter((x) => x.id).map((x) => x.id))];
+    for (const id of ids) {
+      const p = prod(id), mine = ops.filter((x) => x.id === id);
+      const snapHave = p.have, snapOil = +p.oil_stock_g || 0;
+      let r = null;
+      const s = mine.find((x) => x.t === 'set'), h = mine.find((x) => x.t === 'have');
+      if (s) { r = await API.rpc('set_have', { p_id: id, p_value: s.v }); batch.done.push(s); }
+      if (h) {
+        const cur = r || p, g = cur.oil_g ?? 15;
+        const useOil = h.d > 0 && set('oil_on_plus', 1) === 1 && (+cur.oil_stock_g || 0) >= g;
+        r = await API.rpc('adjust_have', { p_id: id, p_delta: h.d, p_use_oil: useOil }); batch.done.push(h);
+      }
+      if (r) { batch.prods[id] = { haveDelta: r.have - snapHave, oilUsed: Math.max(0, snapOil - (+r.oil_stock_g || 0)) }; touched.add(id); }
+      for (const x of mine.filter((y) => y.t === 'sell')) {
+        const o = await API.rpc('create_order', { p: { source: 'quick', status: 'delivered', note: reason || null, items: [{ product_id: id, kind: x.k, qty: x.n }] } });
+        batch.orders.push(o.id); (o.touched || []).forEach((t) => touched.add(t)); batch.done.push(x);
+      }
+    }
+    for (const x of ops.filter((y) => y.t === 'status')) {
+      const o = S.orders.find((y) => y.id == x.oid);
+      const r = await API.rpc('set_order_status', { p_order: x.oid, p_status: x.to });
+      batch.statuses.push({ oid: x.oid, from: o.status }); (r.touched || []).forEach((t) => touched.add(t)); batch.done.push(x);
+    }
+  } catch (e) {
+    toast('اتحفظ جزء بس، والباقي لسه مستني: ' + e.message);
+  }
+  S.pending = ops.filter((x) => !batch.done.includes(x));
+  if (batch.done.length) {
+    const summary = summarize(batch.done);
+    await API.logNote('batch', `${summary}${reason ? ' · السبب: ' + reason : ''}`).catch(() => {});
+    S.lastBatch = { ...batch, summary, until: Date.now() + 10 * 60000, who: S.user?.email };
+    try { localStorage.setItem('yafLastBatch', JSON.stringify(S.lastBatch)); } catch (_) {}
+    if (!S.pending.length) toast('اتحفظ ✓');
+  }
+  await reload(); queuePush([...touched]);
+}
+async function undoBatch() {
+  const b = S.lastBatch; if (!b || b.until < Date.now()) { renderPbar(); return; }
+  ask('تراجع عن آخر حفظ؟', `هيرجع كل ده زي ما كان:<br><b>${esc(b.summary)}</b>`, 'أيوه، تراجع', () => run(async () => {
+    const touched = new Set();
+    for (const oid of b.orders) { const r = await API.rpc('delete_order', { p_order: oid }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }
+    for (const s of b.statuses) { const r = await API.rpc('set_order_status', { p_order: s.oid, p_status: s.from }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }
+    for (const [id, x] of Object.entries(b.prods)) {
+      if (x.haveDelta) await API.rpc('adjust_have', { p_id: id, p_delta: -x.haveDelta, p_use_oil: false });
+      if (x.oilUsed > 0) await API.rpc('adjust_oil', { p_id: id, p_delta: x.oilUsed });
+      touched.add(id);
+    }
+    await API.logNote('undo', b.summary).catch(() => {});
+    S.lastBatch = null; try { localStorage.removeItem('yafLastBatch'); } catch (_) {}
+    await reload(); queuePush([...touched]); toast('رجعنا كل حاجة زي ما كانت');
+  }), true);
+}
+
+// =====================================================================
+// قول أو اكتب: "عندي 5 تورنادو و10 دومينانس، وبعت 2 فانيليا"
+// =====================================================================
+const AR_NAMES = {
+  'Addicted to You': ['اديكتد تو يو', 'اديكتد'], 'Azure Island': ['ازور ايلاند', 'ازور'], 'Bare Elegance': ['بير اليجانس', 'بير اليجنس', 'اليجانس'],
+  'Berry Girl': ['بيري جيرل', 'بيري جرل', 'بيري'], 'Caramel Veil': ['كراميل فيل', 'كاراميل فيل', 'كراميل', 'كاراميل'], 'Citrus Pulse': ['سيترس بالس', 'سيتروس بالس', 'سيترس'],
+  'Clean Linen': ['كلين لينن', 'كلين لينين', 'كلين'], 'Cold Suede': ['كولد سويد', 'كولد'], 'Dark Apple': ['دارك ابل', 'دارك'], 'Desert Tonka': ['ديزرت تونكا', 'تونكا'],
+  'Dominance': ['دومينانس', 'دومنانس', 'دومينانز', 'ديسيجن'], 'Don Black': ['دون بلاك'], 'Far Lands': ['فار لاندز', 'فار لاند', 'فارلاندز'],
+  'Fire Grenade': ['فاير جرينيد', 'فاير جرنيد', 'فاير', 'سبايس بومب'], 'Fresh Mode': ['فريش مود'], 'Fruit Mirage': ['فروت ميراج', 'ميراج'],
+  'Gilded Oud': ['جيلدد عود', 'جيلديد عود', 'جيلدد'], 'Ginger Pop': ['جينجر بوب', 'جنجر بوب'], 'Green Escape': ['جرين اسكيب', 'جرين'],
+  'Honey Noir': ['هني نوار', 'هاني نوار', 'هني'], 'Horizon': ['هورايزن', 'هوريزون', 'هورايزون'], 'Iron Roman': ['ايرون رومان', 'ايرون'],
+  'Lavender Knight': ['لافندر نايت', 'لافندر'], 'Loud Luxe': ['لاود لوكس', 'لاود'], 'Luna Myst': ['لونا ميست', 'لونا'],
+  'Majestic Bukur': ['ماجستيك بخور', 'ماجيستك بخور', 'ماجستيك', 'بخور'], 'Mate Woods': ['ميت وودز', 'ماتي وودز', 'مات وودز'], 'Maverick': ['مافريك', 'ميفريك', 'مافيريك'],
+  'Moon Pudding': ['مون بودينج', 'مون بودنج', 'مون'], 'Night Toast': ['نايت توست'], 'Orange Sky': ['اورنج سكاي', 'اورانج سكاي', 'اورنج'],
+  'Pear Spark': ['بير سبارك', 'سبارك'], 'Pink Cloud': ['بينك كلاود', 'بينك', 'يارا'], 'Rose Queen': ['روز كوين', 'روز', 'ديلينا'],
+  'Royal Valley': ['رويال فالي', 'رويال'], 'Ruby Tea': ['روبي تي', 'روبي'], 'Sand Amber': ['ساند امبر', 'ساند'], 'Sarai': ['سراي', 'ساراي'],
+  'Sicrocco': ['سيروكو', 'سيكروكو', 'سكروكو', 'سيروكّو'], 'Silk Paradox': ['سيلك بارادوكس', 'سيلك'], 'Soft Cashmere': ['سوفت كشمير', 'كشمير'],
+  'Spice Praline': ['سبايس برالين', 'برالين'], 'Sugar Palm': ['شوجر بالم', 'شوجار بالم', 'سوجر بالم'], 'Sugar Roma': ['شوجر روما', 'شوجار روما', 'سوجر روما'],
+  'Sweet Crime': ['سويت كرايم', 'سكاندال'], 'Tofan': ['طوفان', 'توفان', 'بحار'], 'Tornado': ['تورنادو', 'تورنيدو', 'تورناضو'], 'Vanguard': ['فانجارد', 'فانجرد'],
+  'Vanilla Addiction': ['فانيليا اديكشن', 'فانيلا اديكشن', 'فانيليا', 'فانيلا'], 'Velour': ['فيلور'], 'White Whisper': ['وايت ويسبر', 'وايت'],
+};
+const arNorm = (s) => String(s || '').toLowerCase()
+  .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+  .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const NUMW = { واحد: 1, واحده: 1, وحده: 1, اتنين: 2, اثنين: 2, تنين: 2, اتنان: 2, تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3, اربعه: 4, اربع: 4, خمسه: 5, خمس: 5,
+  سته: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمن: 8, تسعه: 9, تسع: 9, عشره: 10, عشر: 10, حداشر: 11, اتناشر: 12, تلتاشر: 13, اربعتاشر: 14, خمستاشر: 15,
+  ستاشر: 16, سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19, عشرين: 20, تلاتين: 30, اربعين: 40, خمسين: 50, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const TWO = /^(زجاجتين|ازازتين|قزازتين|تسترين)$/;
+const UNIT = /^(زجاجه|زجاجات|ازازه|ازايز|قزازه|قزايز|حته|حتت|bottle|bottles)$/;
+const VERB = [
+  ['set', /^(عندي|عندنا|عندك|فيه|موجود|موجوده|موجودين|جرد|الجرد|الرف|بقوا|بقي|فاضل|فاضلين|have)$/],
+  ['add', /^(زود|زودت|زودنا|ضيف|ضفت|ضفنا|عبيت|عبينا|عبي|عملت|عملنا|جهزت|جهزنا|add|added)$/],
+  ['sub', /^(نقص|نقصت|نقصنا|شيل|شلت|اتكسر|اتكسرت|اتكسروا|باظ|باظت|ضاع|ضاعت|تالف|remove)$/],
+  ['sell', /^(بعت|بعنا|بيعت|اتباع|اتباعت|اتباعوا|باع|باعو|باعت|بيعه|sold|sell)$/],
+];
+const TESTER = /^(تستر|تيستر|تسترات|tester|testers)$/;
+const STOP = new Set(['من', 'في', 'و', 'كمان', 'تاني', 'بتاع', 'بتاعه', 'بتوع', 'و', 'يا', 'انا', 'احنا', 'الحمد', 'لله', 'كده', 'بس', 'خلاص', 'النهارده', 'امبارح', 'دول', 'ده', 'دي', 'منهم', 'منه', 'منها', 'كل', 'واحد', 'and', 'of']);
+function aliasTable() {
+  const T = [];
+  for (const p of S.products.filter((x) => x.shop_status !== 'GONE')) {
+    const names = [p.title, p.original, ...(AR_NAMES[p.title] || [])].filter(Boolean);
+    for (const n of names) T.push({ id: p.id, key: arNorm(n).replace(/[^\p{L}\p{N}]/gu, ''), words: arNorm(n).split(/\s+/).length });
+  }
+  return T;
+}
+function matchName(T, s) {
+  const k = s.replace(/[^\p{L}\p{N}]/gu, ''); if (k.length < 2) return null;
+  const ex = T.filter((a) => a.key === k);
+  if (ex.length) return [...new Set(ex.map((a) => a.id))].length === 1 ? { id: ex[0].id } : null;
+  if (k.length < 4) return null;
+  const tol = k.length >= 7 ? 2 : 1;
+  const c = T.map((a) => ({ id: a.id, d: lev(a.key, k) })).filter((x) => x.d <= tol).sort((a, b) => a.d - b.d);
+  if (!c.length) return null;
+  const best = c.filter((x) => x.d === c[0].d), ids = [...new Set(best.map((x) => x.id))];
+  return ids.length === 1 ? { id: ids[0], fuzzy: true } : { amb: ids };
+}
+function suggest(T, s) {
+  const k = s.replace(/[^\p{L}\p{N}]/gu, '');
+  const best = {};
+  for (const a of T) { const d = lev(a.key, k) / Math.max(a.key.length, k.length); if (best[a.id] == null || d < best[a.id]) best[a.id] = d; }
+  return Object.entries(best).sort((a, b) => a[1] - b[1]).slice(0, 3).filter((x) => x[1] < 0.6).map((x) => x[0]);
+}
+function parseSpeech(text) {
+  const T = aliasTable();
+  const W = arNorm(text).replace(/[،,.؛;:!؟?\n]+/g, ' ، ').replace(/(\d+)/g, ' $1 ').split(/\s+/).filter(Boolean);
+  const out = [], unknown = [];
+  let verb = 'set', num = null, unit = false, kind = 'bottle';
+  const numOf = (w) => (/^\d+$/.test(w) ? +w : NUMW[w] ?? (TWO.test(w) ? 2 : null));
+  for (let i = 0; i < W.length; i++) {
+    let w = W[i];
+    if (w === '،') continue;
+    const variants = [w]; if (w.length > 2 && w.startsWith('و')) variants.push(w.slice(1));
+    let done = false;
+    for (const v of variants) {
+      const vb = VERB.find((x) => x[1].test(v)); if (vb) { verb = vb[0]; done = true; break; }
+      if (TESTER.test(v)) { kind = 'tester'; done = true; break; }
+      const n = numOf(v); if (n != null) { num = n; if (TWO.test(v)) unit = true; done = true; break; }
+      if (UNIT.test(v)) { unit = true; done = true; break; }
+    }
+    if (done) continue;
+    // اسم عطر: جرّب 3 كلمات، وبعدين 2، وبعدين 1
+    // الأول بالاسم المظبوط (3 كلمات، 2، 1)، وبعدين بالتقريب
+    let hit = null, used = 0;
+    for (const exactOnly of [true, false]) {
+      for (let n = 3; n >= 1 && !hit; n--) {
+        if (i + n > W.length) continue;
+        const seg = W.slice(i, i + n);
+        if (seg.includes('،') || seg.slice(1).some((x) => STOP.has(x) || numOf(x) != null || VERB.some((v) => v[1].test(x)))) continue;
+        for (const first of [seg[0], seg[0].startsWith('و') && seg[0].length > 2 ? seg[0].slice(1) : null].filter(Boolean)) {
+          const m = matchName(T, [first, ...seg.slice(1)].join(''));
+          if (exactOnly && m && m.fuzzy) continue;
+          if (m && m.id) { hit = m; used = n; break; }
+          if (!exactOnly && m && m.amb && n === 1) { hit = m; used = 1; break; }
+        }
+      }
+      if (hit) break;
+    }
+    if (hit && hit.id) {
+      let q = num;
+      if (q == null && i + used < W.length) { const nx = numOf(W[i + used]); if (nx != null) { q = nx; used++; } }
+      if (q == null && (unit || verb !== 'set')) q = 1;
+      out.push({ verb, kind, id: hit.id, qty: q, fuzzy: hit.fuzzy });
+      num = null; unit = false; kind = 'bottle'; i += used - 1;
+    } else if (hit && hit.amb) {
+      unknown.push({ word: W[i], verb, kind, qty: num ?? (verb !== 'set' ? 1 : null), ids: hit.amb });
+      num = null; unit = false; kind = 'bottle';
+    } else if (!STOP.has(w) && w.length >= 3) {
+      if (num != null || unit) { unknown.push({ word: w, verb, kind, qty: num ?? 1, ids: suggest(T, w) }); num = null; unit = false; kind = 'bottle'; }
+    }
+  }
+  return { out, unknown };
+}
+const VERB_AR = { set: 'عندنا =', add: 'زوّد', sub: 'نقّص', sell: 'اتباع' };
+function chatLine(x) {
+  const t = esc(prod(x.id)?.title || '؟');
+  if (x.qty == null) return `<bdi>${t}</bdi>: <span class="neg">مش فاهم العدد</span>`;
+  if (x.verb === 'sell') return `<bdi>${t}</bdi>: اتباع ${x.qty} ${x.kind === 'tester' ? 'تستر' : 'زجاجة'}`;
+  if (x.verb === 'set') return `<bdi>${t}</bdi>: عندنا = <b>${x.qty}</b>`;
+  return `<bdi>${t}</bdi>: ${x.verb === 'add' ? 'زوّد' : 'نقّص'} <b>${x.qty}</b>`;
+}
+function openChat() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  openModal(`<h3>قول أو اكتب</h3>
+    <p class="muted" style="margin-top:0">مثال: "عندي 5 تورنادو و10 دومينانس، وبعت 2 فانيليا، وبعت تستر وايت ويسبر"</p>
+    <textarea id="chatText" rows="3" placeholder="اكتب هنا، أو دوس على الميكروفون واتكلم"></textarea>
+    <div class="row" style="margin-top:8px">${SR ? '<button class="btn" id="micBtn">🎤 اتكلم</button>' : '<span class="muted">الصوت مش متاح في المتصفح ده (جرّب Chrome)</span>'}
+      <span class="grow"></span><button class="btn primary" id="chatGo">افهم</button></div>
+    <div id="chatOut"></div>`);
+  let rec = null, base = '';
+  if (SR) $('#micBtn').onclick = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
+    base = $('#chatText').value ? $('#chatText').value + ' ' : '';
+    rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' '; $('#chatText').value = base + t.trim(); };
+    rec.onerror = (e) => { $('#chatOut').innerHTML = `<p class="err">${e.error === 'not-allowed' ? 'المتصفح مش سامح بالمايك. اسمحله من إعدادات الموقع.' : 'الصوت وقف: ' + esc(e.error)}</p>`; };
+    rec.onend = () => { rec = null; const b = $('#micBtn'); if (b) { b.textContent = '🎤 اتكلم'; b.classList.remove('rec'); } };
+    rec.start(); $('#micBtn').textContent = '⏹ خلصت'; $('#micBtn').classList.add('rec');
   };
-  if (st === 'refused') ask('العميل رفض الأوردر؟', 'الزجاجات هترجع لـ "عندنا"، والعدد هيتبعت لـ Shopify.', 'أيوه رفض', () => run(go), true);
-  else await go();
+  $('#chatGo').onclick = () => {
+    if (rec) rec.stop();
+    const txt = $('#chatText').value.trim(); if (!txt) return;
+    const r = parseSpeech(txt);
+    S._chat = r;
+    const bad = r.out.filter((x) => x.qty == null);
+    $('#chatOut').innerHTML = `<div class="chat-res">
+      ${r.out.length ? `<b>فهمت كده:</b><ul>${r.out.map((x, i) => `<li>${chatLine(x)}${x.fuzzy ? ' <span class="pill">تقريبًا</span>' : ''} <button class="x" data-a="cdrop" data-i="${i}">×</button></li>`).join('')}</ul>` : '<p class="muted">مافهمتش أي عطر. جرّب تكتب الاسم بالإنجليزي أو بالعربي.</p>'}
+      ${r.unknown.map((u, j) => `<p class="unk">مافهمتش "<bdi>${esc(u.word)}</bdi>"${u.ids.length ? '، قصدك:' : ''} ${u.ids.map((id) => `<button class="btn sm" data-a="cpick" data-j="${j}" data-id="${id}"><bdi>${esc(prod(id)?.title || '')}</bdi></button>`).join(' ')}</p>`).join('')}
+      ${bad.length ? '<p class="err">فيه عطور من غير عدد. اكتب العدد قبل الاسم، مثلًا "عندي 5 تورنادو".</p>' : ''}
+      ${r.out.length ? `<div class="row"><span class="grow"></span><button class="btn primary" data-a="cadd">ضيفهم وراجع</button></div>` : ''}</div>`;
+  };
+}
+function chatToPending() {
+  const r = S._chat; if (!r) return;
+  for (const x of r.out) {
+    if (x.qty == null) continue;
+    if (x.verb === 'set') addPending({ t: 'set', id: x.id, v: x.qty });
+    else if (x.verb === 'add') addPending({ t: 'have', id: x.id, d: x.qty });
+    else if (x.verb === 'sub') addPending({ t: 'have', id: x.id, d: -x.qty });
+    else addPending({ t: 'sell', id: x.id, k: x.kind, n: x.qty });
+  }
+  S._chat = null; closeModal(); openReview();
 }
 async function shopAction(v) {
   const labels = { test: 'اختبار الاتصال', sync: 'المزامنة', webhooks: 'تجهيز الأوردرات', push: 'بعت الأعداد', track: 'تشغيل التتبع' };
@@ -1027,7 +1341,16 @@ document.addEventListener('click', (e) => {
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;
-    case 'have': run(() => changeHave(id, +el.dataset.d)); break;
+    case 'have': { const p = prod(id); if (+el.dataset.d < 0 && project(p).have <= 0) break; addPending({ t: 'have', id, d: +el.dataset.d }); break; }
+    case 'review': openReview(); break;
+    case 'pclear': ask('إلغاء كل التعديلات؟', `${opCount()} تعديل لسه ماتحفظش هيتشالوا.`, 'إلغاء الكل', () => { S.pending = []; render(); }, true); break;
+    case 'pdrop': S.pending = S.pending.filter((x) => x.id !== id); render(); if (S.pending.length) openReview(); else closeModal(); break;
+    case 'sdrop': S.pending = S.pending.filter((x) => !(x.t === 'status' && x.oid == id)); render(); if (S.pending.length) openReview(); else closeModal(); break;
+    case 'undo': undoBatch(); break;
+    case 'chat': openChat(); break;
+    case 'cdrop': S._chat.out.splice(+el.dataset.i, 1); el.closest('li').remove(); break;
+    case 'cpick': { const u = S._chat.unknown[+el.dataset.j]; S._chat.out.push({ verb: u.verb, kind: u.kind, id, qty: u.qty }); el.closest('.unk').innerHTML = '✓ ' + chatLine(S._chat.out[S._chat.out.length - 1]); break; }
+    case 'cadd': chatToPending(); break;
     case 'sethave': { const p = prod(id); numberBox(`عندنا من ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف (جرد). الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
     case 'oil': {
       const p = prod(id);
@@ -1047,9 +1370,13 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'expmonth': S.emonth = v; S.view = 'expenses'; render(); break;
-    case 'sell': run(() => quickSell(id, el.dataset.k)); break;
+    case 'sell': {
+      const p = prod(id);
+      if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
+      addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
+    }
     case 'hide': run(async () => { replaceProduct(await API.update('products', id, { hidden: !prod(id).hidden })); render(); }); break;
-    case 'status': run(() => setStatus(id, v)); break;
+    case 'status': addPending({ t: 'status', oid: +id, to: v }); break;
     case 'delorder': ask('مسح الأوردر؟', 'استخدمه بس لو الأوردر اتسجل غلط. لو العميل رفض، دوس "رفض" بدل المسح. المخزون هيرجع زي ما كان.', 'امسح', () => run(async () => { const r = await API.rpc('delete_order', { p_order: +id }); await reload(); queuePush(r.touched); }), true); break;
     case 'neworder': orderForm(); break;
     case 'addrow': $('#irows').insertAdjacentHTML('beforeend', S._row); break;
@@ -1179,6 +1506,11 @@ async function start() {
 async function boot() {
   $('#app').hidden = false;
   $('#demoBar').hidden = !DEMO;
+  // التراجع عن آخر حفظ بيفضل متاح 10 دقايق، حتى لو الصفحة اتحدّثت
+  try {
+    const L = JSON.parse(localStorage.getItem('yafLastBatch') || 'null');
+    if (L && L.until > Date.now() && L.who === S.user?.email) S.lastBatch = L;
+  } catch (_) {}
   try { await reload(); }
   catch (e) { $('#view').innerHTML = `<div class="empty">مقدرتش أجيب البيانات: ${esc(e.message)}<br>لو الحساب ده مش من الـ3 المسموح لهم، مش هيشوف حاجة.</div>`; }
   API.subscribe(softReload);

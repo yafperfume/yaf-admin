@@ -3,6 +3,10 @@
 'use strict';
 const CFG = window.YAF_CONFIG || {};
 const DEMO = !CFG.SUPABASE_URL || !CFG.SUPABASE_KEY;
+// جاي من لينك "Reset password" اللي في الإيميل؟ (لازم نقراها قبل ما Supabase يمسح اللينك)
+const HASH = new URLSearchParams(location.hash.replace(/^#/, ''));
+const RECOVERY = HASH.get('type') === 'recovery';
+const LINK_ERROR = HASH.get('error_code') || HASH.get('error') || null;
 
 // ---------- helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1116,10 +1120,32 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#mod
 // =====================================================================
 // Boot
 // =====================================================================
+function newPasswordBox(forced) {
+  openModal(`<h3>${forced ? 'اكتب باسورد جديد' : 'غيّر الباسورد'}</h3>
+    <form class="form" id="npform"><p class="muted" style="margin:0">داخل بـ <bdi>${esc(S.user?.email || '')}</bdi>. الباسورد 8 حروف أو أرقام على الأقل.</p>
+    <label>الباسورد الجديد<input name="a" type="password" minlength="8" autocomplete="new-password" dir="ltr" required></label>
+    <label>اكتبه تاني<input name="b" type="password" minlength="8" autocomplete="new-password" dir="ltr" required></label>
+    <div class="row"><span class="grow"></span><button class="btn primary">احفظ الباسورد</button></div>
+    <p class="err" id="nperr"></p></form>`);
+  $('#npform').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.a.value !== f.b.value) { $('#nperr').textContent = 'الباسوردين مش زي بعض'; return; }
+    try { await API.setPassword(f.a.value); closeModal(); toast('الباسورد اتغيّر. المرة الجاية ادخل بيه.'); }
+    catch (err) { $('#nperr').textContent = err.message; }
+  };
+}
 async function start() {
   S.user = await API.session();
+  if (S.user && RECOVERY) { history.replaceState(null, '', location.pathname); boot(); newPasswordBox(true); return; }
   if (!S.user) {
     $('#login').hidden = false;
+    if (LINK_ERROR) {
+      $('#lgErr').textContent = /expired|otp/i.test(LINK_ERROR)
+        ? 'لينك تغيير الباسورد انتهى أو اتستخدم قبل كده. ابعت واحد جديد واستخدمه على طول.'
+        : 'اللينك ده مش شغال. ابعت لينك جديد.';
+      history.replaceState(null, '', location.pathname);
+    }
     $('#loginForm').onsubmit = async (e) => {
       e.preventDefault(); $('#lgErr').textContent = '';
       const b = e.target.querySelector('button'); b.disabled = true;

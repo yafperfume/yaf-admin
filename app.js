@@ -575,8 +575,8 @@ function stockCard(p, sold) {
         <button data-a="have" data-id="${p.id}" data-d="-1" aria-label="ناقص">−</button>
         <b data-a="sethave" data-id="${p.id}" title="اكتب العدد">${haveTxt}</b>
         <button class="plus" data-a="have" data-id="${p.id}" data-d="1" aria-label="زيادة">+</button></div></div>
-      <div class="ctr"><span>اتباع زجاجة</span><div class="n"><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
-      <div class="ctr"><span>اتباع تستر</span><div class="n"><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
+      <div class="ctr"><span>اتباع زجاجة</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="bottle" aria-label="ناقص بيعة زجاجة"${pb ? '' : ' class="dim"'}>−</button><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
+      <div class="ctr"><span>اتباع تستر</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="tester" aria-label="ناقص بيعة تستر"${pt ? '' : ' class="dim"'}>−</button><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
     </div>
     <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
     ${open ? `<div class="more">
@@ -945,8 +945,12 @@ function vSettings() {
 // =====================================================================
 // Modal / toast
 // =====================================================================
-function openModal(html) { $('#sheet').innerHTML = html; $('#modal').hidden = false; setTimeout(() => $('#sheet input, #sheet select')?.focus(), 50); }
-function closeModal() { $('#modal').hidden = true; $('#sheet').innerHTML = ''; }
+function openModal(html, focus = true) {
+  const keep = $('#modal').hidden ? 0 : $('#sheet').scrollTop;
+  $('#sheet').innerHTML = html; $('#modal').hidden = false; $('#sheet').scrollTop = keep;
+  if (focus) setTimeout(() => $('#sheet input, #sheet select')?.focus(), 50);
+}
+function closeModal() { $('#modal').hidden = true; $('#sheet').innerHTML = ''; S.rvIds = null; }
 let toastT;
 function toast(msg, undo) {
   const t = $('#toast');
@@ -1043,15 +1047,21 @@ window.addEventListener('beforeunload', (e) => { if (S.pending.length) { e.preve
 // ---------- شاشة المراجعة ----------
 function openReview() {
   if (!S.pending.length) return;
-  const ids = [...new Set(S.pending.filter((x) => x.id).map((x) => x.id))];
+  // العطور اللي كانت ظاهرة تفضل ظاهرة، حتى لو رقمها رجع زي ما كان
+  const ids = [...new Set([...(S.rvIds || []), ...S.pending.filter((x) => x.id).map((x) => x.id)])];
+  S.rvIds = ids;
   const rows = ids.map((id) => {
     const p = prod(id); if (!p) return '';
     const pr = project(p), lines = [];
-    if (pr.have !== p.have) lines.push(`عندنا: <bdi>${p.have}</bdi> ← <b><bdi>${pr.have}</bdi></b>`);
+    // أزرار + و− جوه المراجعة نفسها
+    const step = (label, val, a, k = '') => `<div class="rv-step"><span class="grow">${label}</span>
+      <button class="sbtn" data-a="${a}" data-id="${id}" data-k="${k}" data-d="-1" aria-label="ناقص">−</button><b class="rv-val"><bdi>${val}</bdi></b>
+      <button class="sbtn plus" data-a="${a}" data-id="${id}" data-k="${k}" data-d="1" aria-label="زيادة">+</button></div>`;
+    lines.push(step(`عندنا <span class="muted">(كان <bdi>${p.have}</bdi>)</span>`, pr.have, 'rvhave'));
     if (Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01) lines.push(`الزيت: <bdi>${g1(p.oil_stock_g)}</bdi> جم ← <b><bdi>${g1(pr.oil)}</bdi></b> جم`);
     const sb = pSold(id, 'bottle'), st = pSold(id, 'tester');
-    if (sb) lines.push(`اتباع زجاجة: <b>+${sb}</b> · ${money(sb * p.bottle_price)}`);
-    if (st) lines.push(`اتباع تستر: <b>+${st}</b> · ${money(st * p.tester_price)}`);
+    if (sb) lines.push(step(`اتباع زجاجة <span class="muted">· ${money(sb * p.bottle_price)}</span>`, sb, 'rvsell', 'bottle'));
+    if (st) lines.push(step(`اتباع تستر <span class="muted">· ${money(st * p.tester_price)}</span>`, st, 'rvsell', 'tester'));
     if (!lines.length) lines.push('<span class="muted">مفيش تغيير فعلي</span>');
     return `<div class="rv-item"><div class="row"><b class="grow"><bdi>${esc(p.title)}</bdi></b><button class="x" data-a="pdrop" data-id="${id}" aria-label="شيل">×</button></div>${lines.map((l) => `<div class="rv-line">${l}</div>`).join('')}</div>`;
   }).join('');
@@ -1064,11 +1074,12 @@ function openReview() {
       <div class="rv-line">الحالة: ${STATUS[o.status]} ← <b>${STATUS[x.to]}</b>${extra}</div></div>`;
   }).join('');
   openModal(`<h3>راجع قبل الحفظ</h3>
-    <p class="muted" style="margin-top:0">ده كل اللي هيتحفظ. لو فيه حاجة غلط دوس × جنبها.</p>
+    <p class="muted" style="margin-top:0">ده كل اللي هيتحفظ. عدّل الأرقام بـ + و−، أو دوس × عشان تشيل العطر كله.</p>
     <div class="rv">${rows}${st}</div>
-    <label class="muted" style="display:grid;gap:4px;margin-top:10px">ليه؟ (اختياري)<input id="rvReason" placeholder="جرد، بيعة لأحمد، زجاجة اتكسرت…"></label>
-    <div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn" data-a="close">رجوع أعدّل</button><button class="btn primary" id="rvSave">تمام، احفظ (${opCount()})</button></div>`);
-  $('#rvSave').onclick = () => { const r = $('#rvReason').value.trim(); closeModal(); run(() => savePending(r)); };
+    <label class="muted" style="display:grid;gap:4px;margin-top:10px">ليه؟ (اختياري)<input id="rvReason" value="${esc(S.rvReason || '')}" placeholder="جرد، بيعة لأحمد، زجاجة اتكسرت…"></label>
+    <div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn" data-a="close">رجوع أعدّل</button><button class="btn primary" id="rvSave">تمام، احفظ (${opCount()})</button></div>`, false);
+  $('#rvReason').oninput = (e) => { S.rvReason = e.target.value; };
+  $('#rvSave').onclick = () => { const r = $('#rvReason').value.trim(); S.rvReason = ''; closeModal(); run(() => savePending(r)); };
 }
 
 // ---------- الحفظ ----------
@@ -1344,13 +1355,29 @@ document.addEventListener('click', (e) => {
     case 'have': { const p = prod(id); if (+el.dataset.d < 0 && project(p).have <= 0) break; addPending({ t: 'have', id, d: +el.dataset.d }); break; }
     case 'review': openReview(); break;
     case 'pclear': ask('إلغاء كل التعديلات؟', `${opCount()} تعديل لسه ماتحفظش هيتشالوا.`, 'إلغاء الكل', () => { S.pending = []; render(); }, true); break;
-    case 'pdrop': S.pending = S.pending.filter((x) => x.id !== id); render(); if (S.pending.length) openReview(); else closeModal(); break;
+    case 'pdrop': S.pending = S.pending.filter((x) => x.id !== id); S.rvIds = (S.rvIds || []).filter((x) => x !== id); render(); if (S.pending.length) openReview(); else closeModal(); break;
     case 'sdrop': S.pending = S.pending.filter((x) => !(x.t === 'status' && x.oid == id)); render(); if (S.pending.length) openReview(); else closeModal(); break;
     case 'undo': undoBatch(); break;
     case 'chat': openChat(); break;
     case 'cdrop': S._chat.out.splice(+el.dataset.i, 1); el.closest('li').remove(); break;
     case 'cpick': { const u = S._chat.unknown[+el.dataset.j]; S._chat.out.push({ verb: u.verb, kind: u.kind, id, qty: u.qty }); el.closest('.unk').innerHTML = '✓ ' + chatLine(S._chat.out[S._chat.out.length - 1]); break; }
     case 'cadd': chatToPending(); break;
+    case 'unsell': {
+      if (pSold(id, el.dataset.k) <= 0) { toast('مفيش بيعة لسه ماتحفظتش هنا. عشان تلغي بيعة اتحفظت، امسح الأوردر بتاعها من الأوردرات.'); break; }
+      addPending({ t: 'sell', id, k: el.dataset.k, n: -1 }); break;
+    }
+    case 'rvhave': {
+      const d = +el.dataset.d;
+      if (d < 0 && project(prod(id)).have <= 0) break;
+      addPending({ t: 'have', id, d });
+      S.pending.length ? openReview() : closeModal(); break;
+    }
+    case 'rvsell': {
+      const d = +el.dataset.d, k = el.dataset.k;
+      if (d > 0 && k === 'bottle' && project(prod(id)).have <= 0) { toast('مفيش زجاجات كفاية في "عندنا"'); break; }
+      addPending({ t: 'sell', id, k, n: d });
+      S.pending.length ? openReview() : closeModal(); break;
+    }
     case 'sethave': { const p = prod(id); numberBox(`عندنا من ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف (جرد). الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
     case 'oil': {
       const p = prod(id);

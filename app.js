@@ -553,7 +553,7 @@ function vStock() {
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
   if (q) list = list.filter((p) => (p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')).toLowerCase().includes(q));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
-  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="قول أو اكتب اللي عندك">🎤 قول أو اكتب</button></div>
+  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${weekPlan().length})</span></summary>${planBox(weekPlan())}</details>
   <div class="list">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
@@ -1308,25 +1308,12 @@ function chatLine(x) {
   return `<bdi>${t}</bdi>: ${x.verb === 'add' ? 'زوّد' : 'نقّص'} <b>${x.qty}</b>`;
 }
 function openChat() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  openModal(`<h3>قول أو اكتب</h3>
-    <p class="muted" style="margin-top:0">مثال: "عندي 5 تورنادو و10 دومينانس، وبعت 2 فانيليا، وبعت تستر وايت ويسبر"</p>
-    <textarea id="chatText" rows="3" placeholder="اكتب هنا، أو دوس على الميكروفون واتكلم"></textarea>
-    <div class="row" style="margin-top:8px">${SR ? '<button class="btn" id="micBtn">🎤 اتكلم</button>' : '<span class="muted">الصوت مش متاح في المتصفح ده (جرّب Chrome)</span>'}
-      <span class="grow"></span><button class="btn primary" id="chatGo">افهم</button></div>
+  openModal(`<h3>اكتب اللي عندك</h3>
+    <p class="muted" style="margin-top:0">مثال: "عندي 5 Tornado و10 Dominance، وبعت 2 Vanilla Addiction، وبعت تستر White Whisper". الأسامي بالإنجليزي أو بالعربي.</p>
+    <textarea id="chatText" rows="3" placeholder="اكتب هنا…"></textarea>
+    <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn primary" id="chatGo">افهم</button></div>
     <div id="chatOut"></div>`);
-  let rec = null, base = '';
-  if (SR) $('#micBtn').onclick = () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
-    base = $('#chatText').value ? $('#chatText').value + ' ' : '';
-    rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' '; $('#chatText').value = base + t.trim(); };
-    rec.onerror = (e) => { $('#chatOut').innerHTML = `<p class="err">${e.error === 'not-allowed' ? 'المتصفح مش سامح بالمايك. اسمحله من إعدادات الموقع.' : 'الصوت وقف: ' + esc(e.error)}</p>`; };
-    rec.onend = () => { rec = null; const b = $('#micBtn'); if (b) { b.textContent = '🎤 اتكلم'; b.classList.remove('rec'); } };
-    rec.start(); $('#micBtn').textContent = '⏹ خلصت'; $('#micBtn').classList.add('rec');
-  };
   $('#chatGo').onclick = () => {
-    if (rec) rec.stop();
     const txt = $('#chatText').value.trim(); if (!txt) return;
     const r = parseSpeech(txt);
     S._chat = r;

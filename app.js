@@ -117,9 +117,11 @@ function demoApi() {
     ['Desert Tonka', 'Arabians Tonka', 16.5, 10, 'أساسي', false, 699, 195],
     ['Rose Queen', 'Delina', 11, 12.5, 'ليميتد ستوك', false, 699, 195],
     ['Gilded Oud', 'Nostos', 30, 10, 'ليميتد ستوك', false, 799, 225],
+    ['Maverick', 'Blue Talisman', 30, 10, 'ليميتد ستوك', false, 799, 225],
+    ['Bare Elegance', 'Rose Amira', 25, 15, 'ليميتد ستوك', false, 799, 225],
   ];
-  const haves = [9, 2, 5, 1, 0, 6, 4, 3, 2, 7];
-  const oils = [240, 60, 120, 85, 50, 300, 30, 0, 40, 100];
+  const haves = [9, 2, 5, 1, 0, 6, 4, 3, 2, 7, 3, 4];
+  const oils = [240, 60, 120, 85, 50, 300, 30, 0, 40, 100, 60, 80];
   const D = {
     products: names.map((n, i) => ({
       id: String(1000 + i), handle: n[0].toLowerCase().replace(/ /g, '-'), title: n[0], original: n[1],
@@ -1174,6 +1176,29 @@ const AR_NAMES = {
   'Sweet Crime': ['سويت كرايم', 'سكاندال'], 'Tofan': ['طوفان', 'توفان', 'بحار'], 'Tornado': ['تورنادو', 'تورنيدو', 'تورناضو'], 'Vanguard': ['فانجارد', 'فانجرد'],
   'Vanilla Addiction': ['فانيليا اديكشن', 'فانيلا اديكشن', 'فانيليا', 'فانيلا'], 'Velour': ['فيلور'], 'White Whisper': ['وايت ويسبر', 'وايت'],
 };
+// الأسامي الأصلية بالعربي، زي ما الصوت ممكن يكتبها
+const AR_ORIG = {
+  'Addicted to You': ['سترونجر ويذ يو', 'سترونجر وذ يو', 'سترونجر'], 'Azure Island': ['مارتينيك', 'عثمانطوس'], 'Bare Elegance': ['روز اميره', 'روز اميرا'],
+  'Berry Girl': ['بربري هير', 'بيربري هير'], 'Caramel Veil': ['كايالي', 'فانيليا تمانيه وعشرين'], 'Citrus Pulse': ['سيترس وود', 'ستروس وود'],
+  'Clean Linen': ['روسيندو ماتيو', 'روزيندو ماتيو', 'روسيندو'], 'Cold Suede': ['جانيميد', 'جانيميدي'], 'Dark Apple': ['لايتون', 'ليتون'],
+  'Desert Tonka': ['اريبيانز تونكا', 'عربيانز تونكا'], 'Dominance': ['ديسيجن', 'ديسيشن', 'ديسيجين'], 'Don Black': ['ايل بادرينو', 'بادرينو'],
+  'Far Lands': ['اوتلاندز', 'اوت لاندز'], 'Fire Grenade': ['سبايس بومب'], 'Fresh Mode': ['باسيفيك تشيل', 'باسيفيك'], 'Fruit Mirage': ['اربا بورا', 'ايربا بورا'],
+  'Gilded Oud': ['نوستوس'], 'Ginger Pop': ['انجينيوس جينجر', 'انجينيس جنجر'], 'Green Escape': ['بارادايس جاردن', 'باراديس جاردن'],
+  'Honey Noir': ['لومال الكسير', 'لو مال اليكسير', 'لومال اليكسير'], 'Horizon': ['اماجينيشن', 'امجنيشن', 'ايماجينيشن'], 'Iron Roman': ['بورن ان روما اومو', 'روما اومو'],
+  'Lavender Knight': ['لومال لو بارفان', 'لو مال بارفان', 'لومال بارفيوم'], 'Loud Luxe': ['فاكينج فابيولس', 'فابيولس', 'فابيولوس'], 'Luna Myst': ['لالونا', 'لا لونا'],
+  'Majestic Bukur': ['لادور بخور', 'لادور'], 'Mate Woods': ['ماتسوكيتا', 'ماتسوكتا'], 'Maverick': ['بلو تاليزمان', 'بلو تيلزمان', 'بلو تالزمان', 'بلو'],
+  'Moon Pudding': ['انجلز شير', 'انجلز شير', 'انجلز'], 'Night Toast': ['سترونجر ابسوليوتلي', 'ابسوليوتلي'], 'Orange Sky': ['ستيلار تايمز', 'ستيلر تايمز'],
+  'Pear Spark': ['لا بيل', 'لابيل'], 'Pink Cloud': ['يارا بينك'], 'Rose Queen': ['ديلينا', 'دلينا'], 'Royal Valley': ['امبريال فالي', 'امبيريال فالي'],
+  'Ruby Tea': ['هيبيسكس مهاجد', 'هيبيسكس', 'مهاجد'], 'Sand Amber': ['بلوند امبر', 'بلوند'], 'Sarai': ['جايدنس', 'جيدانس', 'جايدانس'],
+  'Sicrocco': ['صحاري', 'صحرا', 'سهارا'], 'Silk Paradox': ['برادا بارادوكس', 'بارادوكس'], 'Soft Cashmere': ['بربري بودي', 'بيربري بودي'],
+  'Spice Praline': ['الطاير', 'التاير', 'الثاير'], 'Sugar Palm': ['فيري سكسي ناو', 'فيري سكسي'], 'Sugar Roma': ['بورن ان روما', 'بورن ان روما اكسترادوز'],
+  'Sweet Crime': ['سكاندال'], 'Tofan': ['بحار'], 'Tornado': ['بوا امبريال', 'بوا امبيريال'], 'Vanguard': ['بربري هيرو', 'هيرو'],
+  'Vanilla Addiction': ['فانيليا باودر', 'فانيلا باودر'], 'Velour': ['نبراس'], 'White Whisper': ['فالايا', 'فالاية'],
+};
+// "الحروف الساكنة": الصوت بيلخبط في الحروف المتحركة، بس الباقي بيفضل قريب (بلوتة لازما ≈ بلو تاليزمان)
+const SKMAP = { ث: 'ت', ط: 'ت', ذ: 'ز', ظ: 'ز', ص: 'س', ض: 'د', ق: 'ك', غ: 'ج', v: 'f', w: '', y: '' };
+const skel = (s) => arNorm(s).replace(/[^\p{L}\p{N}]/gu, '').replace(/[اويىهءعaeiou]/g, '')
+  .replace(/./g, (c) => (c in SKMAP ? SKMAP[c] : c)).replace(/(.)\1+/g, '$1');
 const arNorm = (s) => String(s || '').toLowerCase()
   .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
   .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -1193,8 +1218,8 @@ const STOP = new Set(['من', 'في', 'و', 'كمان', 'تاني', 'بتاع', 
 function aliasTable() {
   const T = [];
   for (const p of S.products.filter((x) => x.shop_status !== 'GONE')) {
-    const names = [p.title, p.original, ...(AR_NAMES[p.title] || [])].filter(Boolean);
-    for (const n of names) T.push({ id: p.id, key: arNorm(n).replace(/[^\p{L}\p{N}]/gu, ''), words: arNorm(n).split(/\s+/).length });
+    const names = [p.title, p.original, ...(AR_NAMES[p.title] || []), ...(AR_ORIG[p.title] || [])].filter(Boolean);
+    for (const n of names) T.push({ id: p.id, key: arNorm(n).replace(/[^\p{L}\p{N}]/gu, ''), sk: skel(n), words: arNorm(n).split(/\s+/).length });
   }
   return T;
 }
@@ -1203,11 +1228,19 @@ function matchName(T, s) {
   const ex = T.filter((a) => a.key === k);
   if (ex.length) return [...new Set(ex.map((a) => a.id))].length === 1 ? { id: ex[0].id } : null;
   if (k.length < 4) return null;
+  const pick = (c) => {
+    if (!c.length) return null;
+    const best = c.filter((x) => x.d === c[0].d), ids = [...new Set(best.map((x) => x.id))];
+    return ids.length === 1 ? { id: ids[0], fuzzy: true } : { amb: ids };
+  };
+  // 1) فرق حرف أو اتنين في الكتابة
   const tol = k.length >= 7 ? 2 : 1;
-  const c = T.map((a) => ({ id: a.id, d: lev(a.key, k) })).filter((x) => x.d <= tol).sort((a, b) => a.d - b.d);
-  if (!c.length) return null;
-  const best = c.filter((x) => x.d === c[0].d), ids = [...new Set(best.map((x) => x.id))];
-  return ids.length === 1 ? { id: ids[0], fuzzy: true } : { amb: ids };
+  const r1 = pick(T.map((a) => ({ id: a.id, d: lev(a.key, k) })).filter((x) => x.d <= tol).sort((a, b) => a.d - b.d));
+  if (r1) return r1;
+  // 2) بالحروف الساكنة (للي الصوت كتبه غلط)
+  const sk = skel(k); if (sk.length < 3) return null;
+  const stol = sk.length >= 5 ? 1 : 0;
+  return pick(T.filter((a) => a.sk.length >= 3).map((a) => ({ id: a.id, d: lev(a.sk, sk) })).filter((x) => x.d <= stol).sort((a, b) => a.d - b.d));
 }
 function suggest(T, s) {
   const k = s.replace(/[^\p{L}\p{N}]/gu, '');
@@ -1267,7 +1300,8 @@ function parseSpeech(text) {
 }
 const VERB_AR = { set: 'عندنا =', add: 'زوّد', sub: 'نقّص', sell: 'اتباع' };
 function chatLine(x) {
-  const t = esc(prod(x.id)?.title || '؟');
+  const pp = prod(x.id);
+  const t = esc(pp?.title || '؟') + (pp?.original ? ` <span class="muted">(${esc(pp.original)})</span>` : '');
   if (x.qty == null) return `<bdi>${t}</bdi>: <span class="neg">مش فاهم العدد</span>`;
   if (x.verb === 'sell') return `<bdi>${t}</bdi>: اتباع ${x.qty} ${x.kind === 'tester' ? 'تستر' : 'زجاجة'}`;
   if (x.verb === 'set') return `<bdi>${t}</bdi>: عندنا = <b>${x.qty}</b>`;

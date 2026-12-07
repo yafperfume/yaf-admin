@@ -50,6 +50,7 @@ function supaApi() {
     async login(email, password) { return ok(await sb.auth.signInWithPassword({ email, password })).user; },
     async logout() { await sb.auth.signOut(); },
     async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
+    async resetPassword(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     async recipes() { return ok(await sb.from('recipes').select('*')); },
     async saveSheet(file, meta) {
       const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
@@ -219,6 +220,7 @@ function demoApi() {
     async login() { return { email: ME }; },
     async logout() { location.reload(); },
     async setPassword() { throw new Error('وضع تجربة'); },
+    async resetPassword() { await new Promise((r) => setTimeout(r, 300)); },
     async recipes() { return []; },
     async saveSheet(file, meta) {
       const url = URL.createObjectURL(file);
@@ -1140,6 +1142,23 @@ async function start() {
   if (S.user && RECOVERY) { history.replaceState(null, '', location.pathname); boot(); newPasswordBox(true); return; }
   if (!S.user) {
     $('#login').hidden = false;
+    // نسيت الباسورد
+    const showForgot = (on) => { $('#loginForm').hidden = on; $('#forgotForm').hidden = !on; if (on) { $('#fgEmail').value = $('#lgEmail').value; $('#fgMsg').textContent = ''; $('#fgEmail').focus(); } };
+    $('#forgotBtn').onclick = () => showForgot(true);
+    $('#backBtn').onclick = () => showForgot(false);
+    $('#forgotForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const b = e.target.querySelector('button[type=submit]'); b.disabled = true;
+      const msg = $('#fgMsg');
+      try {
+        await API.resetPassword($('#fgEmail').value.trim());
+        msg.style.color = ''; msg.textContent = 'لو الإيميل ده متسجل عندنا، هيوصلك لينك خلال دقيقة. افتحه من نفس الموبايل أو الكمبيوتر، واستخدمه على طول. وبص في الـ Spam لو مالقيتهوش.';
+      } catch (err) {
+        msg.style.color = 'var(--bad)';
+        msg.textContent = /rate limit|too many/i.test(err.message) ? 'اتبعت لينكات كتير في وقت قصير. استنى ساعة وجرّب تاني، واستخدم آخر لينك يوصلك بس.' : 'حصلت مشكلة: ' + err.message;
+      }
+      b.disabled = false;
+    };
     if (LINK_ERROR) {
       $('#lgErr').textContent = /expired|otp/i.test(LINK_ERROR)
         ? 'لينك تغيير الباسورد انتهى أو اتستخدم قبل كده. ابعت واحد جديد واستخدمه على طول.'

@@ -19,6 +19,15 @@
     <label>الباسورد<input id="lgPass" type="password" autocomplete="current-password" required dir="ltr"></label>
     <button class="btn primary" type="submit">دخول</button>
     <p id="lgErr" class="err" role="alert"></p>
+    <button type="button" class="linkbtn" id="forgotBtn">نسيت الباسورد؟</button>
+  </form>
+  <form id="forgotForm" class="login-card" hidden>
+    <div class="brand">YAF <span>الإدارة</span></div>
+    <p class="muted" style="margin:0">اكتب إيميلك، وهيوصلك لينك تعمل منه باسورد جديد.</p>
+    <label>الإيميل<input id="fgEmail" type="email" autocomplete="username" required dir="ltr"></label>
+    <button class="btn primary" type="submit">ابعتلي لينك</button>
+    <p id="fgMsg" class="muted" role="status" style="margin:0"></p>
+    <button type="button" class="linkbtn" id="backBtn">رجوع للدخول</button>
   </form>
 </div>
 

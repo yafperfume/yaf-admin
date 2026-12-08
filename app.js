@@ -763,8 +763,30 @@ function vExpenses() {
     <div class="m"><p>خامات</p><b>${money(tMat)}</b></div>
     <div class="m"><p>مصروف تاني</p><b>${money(tOther)}</b><small>بيتخصم من الربح</small></div>
   </div>
+  ${shelfCard()}
   <p class="muted">الزيت والخامات بتدخل في تكلفة الزجاجة لما تتباع، فمش بتتخصم من الربح مرتين. المصروف التاني (مواصلات، شحن خامات...) بيتجمع على "مصاريف تانية" في التقرير.</p>
   ${rows || '<div class="empty">لسه مفيش مصروفات الشهر ده. دوس "+ مصروف".</div>'}`;
+}
+// قيمة البضاعة اللي على الرف، متقسمة زي معادلة الشيت (للمعلومة بس، مش مصروف)
+function shelfCard() {
+  const ps = visible().filter((p) => p.have > 0);
+  const ml = set('bottle_ml', 50);
+  let oil = 0, alc = 0, parts = 0, n = 0;
+  for (const p of ps) {
+    const g = p.oil_g ?? 15;
+    n += p.have;
+    oil += p.have * (p.oil_price ?? 0) * g;
+    alc += p.have * Math.ceil((ml - g) * set('alcohol_l', 222) / 1000);
+    parts += p.have * set('parts', 138);
+  }
+  if (!n) return '';
+  const top = ps.map((p) => ({ p, v: p.have * cost(p, 'bottle') })).sort((a, b) => b.v - a.v).slice(0, 5)
+    .map((x) => `<li><span><b>${esc(x.p.title)}</b> <span class="muted">${x.p.have} × ${money(cost(x.p, 'bottle'))}</span></span><b>${money(x.v)}</b></li>`).join('');
+  return `<div class="card shelf"><div class="row"><div class="grow"><p class="muted" style="margin:0">بضاعة على الرف (للمعلومة، مش مصروف)</p>
+      <b class="big">${fmt(n)} زجاجة ≈ ${money(oil + alc + parts)}</b></div></div>
+    <div class="split"><span>زيت <b>${money(oil)}</b></span><span>كحول <b>${money(alc)}</b></span><span>إزاز وعلبة وباقي الخامات <b>${money(parts)}</b></span></div>
+    <ul>${top}</ul>
+    <p class="muted" style="margin:6px 0 0">بنفس معادلة الشيت. لما زجاجة تتباع، تكلفتها بتدخل في التقرير كتكلفة بضاعة.</p></div>`;
 }
 function expenseForm(kind = 'oil', productId = '') {
   const opts = S.products.filter((p) => p.shop_status !== 'GONE').map((p) => `<option value="${p.id}" ${p.id === productId ? 'selected' : ''}>${esc(p.title)}</option>`).join('');

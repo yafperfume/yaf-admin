@@ -66,6 +66,14 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-of
 .plan h3{font-size:14px;margin:12px 0 4px;color:var(--wine)}
 .plan li>span:first-child{line-height:1.7}
 .plan li{align-items:flex-start}
+.shelf{margin-top:12px;border-color:#b8955a}
+.shelf .big{font-size:22px;color:var(--wine);display:block}
+.shelf .split{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;font-size:13px;color:var(--mut)}
+.shelf .split b{color:var(--tx,inherit)}
+.shelf ul{list-style:none;margin:0;padding:0}
+.shelf li{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--bd);font-size:14px}
+.shelf li:last-child{border:0}
+.shelf li .muted{white-space:nowrap}
 .plan li>.pill{flex:none;white-space:nowrap;align-self:flex-start;height:auto}
 
 /* cards & lists */

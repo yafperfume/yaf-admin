@@ -450,6 +450,29 @@ function weekPlan() {
   }
   return out.sort((a, b) => b.make - a.make);
 }
+// قيمة البضاعة اللي على الرف (بنفس معادلة الشيت)
+const shelfValue = () => visible().reduce((a, p) => a + p.have * cost(p, 'bottle'), 0);
+const sumVals = (m) => Object.values(m).reduce((a, n) => a + n, 0);
+// اتعبّى كام في آخر N يوم = تغييرات "عندنا" + اللي اتباع (لأن البيع بيخصم من عندنا)
+function filledSince(days) {
+  const t = Date.now() - days * 86400000;
+  let n = 0;
+  for (const l of S.log) if (l.what === 'have' && new Date(l.at).getTime() >= t) n += +l.delta || 0;
+  return Math.max(0, n + sumVals(soldSince(days)));
+}
+// فرص: عطر مكسبه حلو وعندنا منه قليل
+function chances(skip) {
+  return visible().filter((p) => !skip.has(p.id) && p.have <= lowAlert() && +p.bottle_price > 0)
+    .map((p) => { const c = cost(p, 'bottle'); return { p, profit: p.bottle_price - c, pct: Math.round((p.bottle_price - c) / p.bottle_price * 100) }; })
+    .filter((x) => x.profit > 0).sort((a, b) => b.profit - a.profit).slice(0, 3);
+}
+// عطور عندنا منها كتير ومااتباعتش في 30 يوم (بس لو فيه بيع أصلًا)
+function slowOnes() {
+  if (!S.orders.some((o) => OUT(o.status))) return [];
+  const s30 = soldSince(30);
+  return visible().filter((p) => p.have >= 5 && !s30[p.id]).sort((a, b) => b.have - a.have).slice(0, 3);
+}
+function planCount() { const w = weekPlan(); return w.length + chances(new Set(w.map((x) => x.p.id))).length; }
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key);
   const out = os.filter((o) => OUT(o.status));
@@ -516,10 +539,10 @@ function vHome() {
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
   return `${setup}
   <div class="metrics">
-    <div class="m"><p>مبيعات ${esc(mfmt.format(new Date()).split(' ')[0])}</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
+    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف${total && low.length ? ` · ${low.length} قرّب يخلص` : ''}</small></div>
+    <div class="m"><p>اتباع الشهر ده</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
     <div class="m ${m.net < 0 ? 'bad' : ''}"><p>صافي الربح</p><b>${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
     <div class="m"><p>مستني استلام</p><b>${pend.length}</b><small>${money(pend.reduce((a, o) => a + (+o.total || 0), 0))}</small></div>
-    <div class="m ${low.length ? 'bad' : ''}"><p>قرّب يخلص</p><b>${total === 0 ? '—' : low.length}</b><small>${fmt(total)} زجاجة عندنا</small></div>
   </div>
   <div class="two">
     <div><h2>قرّب يخلص <small>${lowAlert()} أو أقل</small></h2>
@@ -536,10 +559,25 @@ function vHome() {
   <h2>آخر الأوردرات</h2>
   ${S.orders.length ? S.orders.slice(0, 5).map(orderCard).join('') : '<div class="empty">لسه مفيش أوردرات</div>'}`;
 }
-function planBox(plan) {
-  if (!plan.length) return '<div class="empty">مفيش حاجة محتاجة تتعمل دلوقتي. الحساب على البيع في آخر 14 يوم.</div>';
-  return `<div class="card plan"><ul>${plan.map((x) => `<li><span><b>${esc(x.p.title)}</b> <span class="muted">اتباع ${x.sold} في 14 يوم · عندنا ${x.p.have}</span></span>
-    <span>اعمل <b>${x.make}</b> ${x.short ? `<span class="pill bad">ناقص ${g1(x.short)} جم زيت</span>` : '<span class="pill ok">الزيت يكفي</span>'}</span></li>`).join('')}</ul></div>`;
+function planBox(plan, limit = 99) {
+  const s7 = sumVals(soldSince(7)), s14 = sumVals(soldSince(14)), prev = s14 - s7, made = filledSince(7);
+  const days = set('cover_days', 14);
+  const trend = s7 || prev ? ` · الأسبوع اللي فات اتباع <b>${prev}</b>${s7 > prev ? ' ↑' : s7 < prev ? ' ↓' : ''}` : '';
+  const head = `<p class="plan-sum">الأسبوع ده: عبّيتوا <b>${made}</b> زجاجة، واتباع <b>${s7}</b>${trend}.</p>`;
+  const wk = soldSince(7);
+  const need = plan.slice(0, limit).map((x) => {
+    const w = wk[x.p.id] || 0;
+    const why = w ? `اتباع ${w} الأسبوع ده` : `اتباع ${x.sold} في آخر أسبوعين`;
+    const oil = x.short ? `<span class="pill bad">ناقص ${g1(x.short)} جم زيت، اشتري</span>` : (x.p.oil_stock_g > 0 ? '<span class="pill ok">الزيت يكفي</span>' : '');
+    return `<li><span><b>${esc(x.p.title)}</b> ${why}، وعندك ${x.p.have}. اعمل <b>${x.make}</b> عشان يكفي ${days === 14 ? 'أسبوعين' : days + ' يوم'}.</span>${oil}</li>`;
+  }).join('');
+  const ch = chances(new Set(plan.map((x) => x.p.id))).map((x) =>
+    `<li><span><b>${esc(x.p.title)}</b> بيكسبك <b>${money(x.profit)}</b> في الزجاجة (${x.pct}%)، وعندك ${x.p.have}${x.p.have ? '' : ' (خلص)'}. ليه ما نعملش منه ${lowAlert() + 3}؟</span></li>`).join('');
+  const slow = slowOnes().map((p) => `<li><span><b>${esc(p.title)}</b> عندك منه ${p.have}، ومااتباعش في آخر 30 يوم. ماتعملش منه دلوقتي.</span></li>`).join('');
+  return `<div class="card plan">${head}
+    ${need ? `<h3>محتاجين نعمل</h3><ul>${need}</ul>` : `<p class="muted">مفيش عطر محتاج يتعمل على حسب البيع${s14 ? '' : ' (لسه مفيش بيع نحسب عليه)'}.</p>`}
+    ${ch ? `<h3>فرص</h3><ul>${ch}</ul>` : ''}
+    ${slow ? `<h3>استنى عليهم</h3><ul>${slow}</ul>` : ''}</div>`;
 }
 
 // ---------- المخزون ----------
@@ -552,10 +590,13 @@ function vStock() {
   if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
   if (q) list = list.filter((p) => (p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')).toLowerCase().includes(q));
+  // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
+  const s30 = soldSince(30);
+  list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
   return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
-  <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${weekPlan().length})</span></summary>${planBox(weekPlan())}</details>
+  <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
 }
 function stockCard(p, sold) {

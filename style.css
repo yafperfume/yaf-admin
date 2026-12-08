@@ -58,6 +58,15 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-of
 .m b{display:block;font-size:22px;color:var(--wine);margin-top:2px}
 .m small{font-size:12px;color:var(--mut)}
 .m.bad b{color:var(--bad)}
+.m.big{grid-column:1/-1;background:var(--wine);border-color:var(--wine)}
+.m.big p,.m.big small{color:#e9d8b4}
+.m.big b{color:#fff;font-size:30px}
+@media(min-width:640px){.m.big{grid-column:span 4}}
+.plan-sum{margin:0 0 8px;font-size:15px}
+.plan h3{font-size:14px;margin:12px 0 4px;color:var(--wine)}
+.plan li>span:first-child{line-height:1.7}
+.plan li{align-items:flex-start}
+.plan li>.pill{flex:none;white-space:nowrap;align-self:flex-start;height:auto}
 
 /* cards & lists */
 .card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:12px 14px;margin-bottom:8px}

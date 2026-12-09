@@ -1225,20 +1225,20 @@ function batchLine(n, raw, verb = 'حفظ') {
   const items = body.split('، ').filter(Boolean);
   let plus = 0;
   const cells = items.map((x) => {
-    const m = x.match(/^(.*) ([+−])(\d+)$/);
+    const m = x.match(/^(.*) ([+−])(\d+)(?: = (\d+))?$/);
     if (!m) return `<span class="bi"><bdi>${esc(x)}</bdi></span>`;
     if (m[2] === '+') plus += +m[3];
-    return `<span class="bi ${m[2] === '+' ? 'up' : 'dn'}"><bdi>${esc(m[1])}</bdi> <b dir="ltr">${m[2]}${m[3]}</b></span>`;
+    return `<span class="bi ${m[2] === '+' ? 'up' : 'dn'}"><bdi>${esc(m[1])}</bdi> <b dir="ltr">${m[2]}${m[3]}</b>${m[4] != null ? ` <span class="muted">← بقى ${m[4]}</span>` : ''}</span>`;
   }).join('');
   return `<b>${n}</b> ${verb}${plus ? ` <b>${plus}</b> زجاجة` : ''}${items.length > 1 ? ` في ${items.length} عطر` : ''}${reason ? ` · <span class="muted">${esc(reason)}</span>` : ''}<div class="bgrid">${cells}</div>`;
 }
-function summarize(ops) {
+function summarize(ops, after = {}) {
   const parts = [];
   for (const x of ops) {
     if (x.t === 'status') { const o = S.orders.find((y) => y.id == x.oid); parts.push(`${o?.number || '#' + x.oid}: ${STATUS[x.to]}`); continue; }
     const t = prod(x.id)?.title || '؟';
     if (x.t === 'set') parts.push(`${t} عندنا = ${x.v}`);
-    if (x.t === 'have') parts.push(`${t} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d)}`);
+    if (x.t === 'have') parts.push(`${t} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d)}${after[x.id] != null ? ' = ' + after[x.id] : ''}`);
     if (x.t === 'sell') parts.push(`اتباع ${x.n} ${x.k === 'tester' ? 'تستر' : 'زجاجة'} ${t}`);
   }
   return parts.join('، ');
@@ -1266,10 +1266,10 @@ async function doSave(reason) {
         const useOil = h.d > 0 && set('oil_on_plus', 1) === 1 && (+cur.oil_stock_g || 0) >= g;
         r = await API.rpc('adjust_have', { p_id: id, p_delta: h.d, p_use_oil: useOil }); batch.done.push(h);
       }
-      if (r) { batch.prods[id] = { haveDelta: r.have - snapHave, oilUsed: Math.max(0, snapOil - (+r.oil_stock_g || 0)) }; touched.add(id); }
+      if (r) { batch.prods[id] = { haveDelta: r.have - snapHave, after: r.have, oilUsed: Math.max(0, snapOil - (+r.oil_stock_g || 0)) }; touched.add(id); }
       for (const x of mine.filter((y) => y.t === 'sell')) {
         const o = await API.rpc('create_order', { p: { source: 'quick', status: 'delivered', note: reason || null, items: [{ product_id: id, kind: x.k, qty: x.n }] } });
-        batch.orders.push(o.id); (o.touched || []).forEach((t) => touched.add(t)); batch.done.push(x);
+        batch.orders.push({ id: o.id, label: `اتباع ${x.n} ${x.k === 'tester' ? 'تستر' : 'زجاجة'} ${p.title}` }); (o.touched || []).forEach((t) => touched.add(t)); batch.done.push(x);
       }
     }
     for (const x of ops.filter((y) => y.t === 'status')) {
@@ -1282,7 +1282,7 @@ async function doSave(reason) {
   }
   S.pending = ops.filter((x) => !batch.done.includes(x));
   if (batch.done.length) {
-    const summary = summarize(batch.done);
+    const summary = summarize(batch.done, Object.fromEntries(Object.entries(batch.prods).map(([k, v]) => [k, v.after])));
     await API.logNote('batch', `${summary}${reason ? ' · السبب: ' + reason : ''}`).catch(() => {});
     S.lastBatch = { ...batch, summary, until: Date.now() + 10 * 60000, who: S.user?.email };
     try { localStorage.setItem('yafLastBatch', JSON.stringify(S.lastBatch)); } catch (_) {}
@@ -1290,23 +1290,55 @@ async function doSave(reason) {
   }
   await reload(); queuePush([...touched]);
 }
-async function undoBatch() {
-  const b = S.lastBatch; if (!b || b.until < Date.now()) { renderPbar(); return; }
-  ask('تراجع عن آخر حفظ؟', `هيرجع كل ده زي ما كان:${batchLine('', b.summary, '')}`, 'أيوه، تراجع', () => run(async () => {
-    const touched = new Set();
-    for (const oid of b.orders) { const r = await API.rpc('delete_order', { p_order: oid }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }
-    for (const s of b.statuses) { const r = await API.rpc('set_order_status', { p_order: s.oid, p_status: s.from }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }
-    for (const [id, x] of Object.entries(b.prods)) {
-      if (x.haveDelta) await API.rpc('adjust_have', { p_id: id, p_delta: -x.haveDelta, p_use_oil: false });
-      if (x.oilUsed > 0) await API.rpc('adjust_oil', { p_id: id, p_delta: x.oilUsed });
-      touched.add(id);
-    }
-    await API.logNote('undo', b.summary).catch(() => {});
-    S.lastBatch = null; try { localStorage.removeItem('yafLastBatch'); } catch (_) {}
-    await reload(); queuePush([...touched]); toast('رجعنا كل حاجة زي ما كانت');
-  }), true);
+// التراجع: تختار حاجة حاجة، أو ترجّع الكل
+function batchUnits(b) {
+  const u = [];
+  for (const [id, x] of Object.entries(b.prods || {})) if (x.haveDelta || x.oilUsed > 0)
+    u.push({ k: 'p', id, label: `${prod(id)?.title || '؟'} ${x.haveDelta >= 0 ? '+' : '−'}${Math.abs(x.haveDelta)}${x.after != null ? ' = ' + x.after : ''}` });
+  (b.orders || []).forEach((o, i) => u.push({ k: 'o', i, label: typeof o === 'object' ? o.label : 'بيعة سريعة' }));
+  (b.statuses || []).forEach((st, i) => { const o = S.orders.find((y) => y.id == st.oid); u.push({ k: 's', i, label: `${o?.number || '#' + st.oid}: يرجع ${STATUS[st.from] || st.from}` }); });
+  return u;
 }
-
+async function undoUnits(b, units) {
+  const touched = new Set(), gone = { o: new Set(), s: new Set() };
+  for (const u of units) {
+    if (u.k === 'p') {
+      const x = b.prods[u.id];
+      if (x.haveDelta) await API.rpc('adjust_have', { p_id: u.id, p_delta: -x.haveDelta, p_use_oil: false });
+      if (x.oilUsed > 0) await API.rpc('adjust_oil', { p_id: u.id, p_delta: x.oilUsed });
+      delete b.prods[u.id]; touched.add(u.id);
+    } else if (u.k === 'o') {
+      const o = b.orders[u.i], oid = typeof o === 'object' ? o.id : o;
+      const r = await API.rpc('delete_order', { p_order: oid }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); gone.o.add(u.i);
+    } else {
+      const st = b.statuses[u.i];
+      const r = await API.rpc('set_order_status', { p_order: st.oid, p_status: st.from }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); gone.s.add(u.i);
+    }
+  }
+  b.orders = b.orders.filter((_, i) => !gone.o.has(i));
+  b.statuses = b.statuses.filter((_, i) => !gone.s.has(i));
+  await API.logNote('undo', units.map((u) => u.label).join('، ')).catch(() => {});
+  const left = batchUnits(b);
+  if (left.length) { b.summary = left.map((u) => u.label).join('، '); S.lastBatch = b; try { localStorage.setItem('yafLastBatch', JSON.stringify(b)); } catch (_) {} }
+  else { S.lastBatch = null; try { localStorage.removeItem('yafLastBatch'); } catch (_) {} }
+  await reload(); queuePush([...touched]);
+  return left.length;
+}
+function undoBatch() {
+  const b = S.lastBatch; if (!b || b.until < Date.now()) { renderPbar(); return; }
+  const units = batchUnits(b);
+  if (!units.length) { S.lastBatch = null; renderPbar(); return; }
+  const m = Math.ceil((b.until - Date.now()) / 60000);
+  openModal(`<h3>تراجع عن إيه؟</h3>
+    <p class="muted" style="margin:0 0 8px">دوس «تراجع» جنب الحاجة اللي عايز ترجّعها بس، أو رجّع الكل. (متاح ${m} دقيقة)</p>
+    <div class="ulist">${units.map((u, j) => `<div class="row urow"><span class="grow">${((h) => h.slice(h.indexOf('<div class="bgrid">')))(batchLine('', u.label, ''))}</span><button class="btn sm" data-u="${j}">تراجع</button></div>`).join('')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" data-a="close">قفل</button><span class="grow"></span>${units.length > 1 ? '<button class="btn primary" id="uall">تراجع عن الكل</button>' : ''}</div>`);
+  document.querySelectorAll('[data-u]').forEach((el) => el.onclick = () => {
+    const u = units[+el.dataset.u]; closeModal();
+    run(async () => { const left = await undoUnits(b, [u]); toast(`رجّعنا: ${u.label}`); if (left) undoBatch(); });
+  });
+  const all = $('#uall'); if (all) all.onclick = () => { closeModal(); run(async () => { await undoUnits(b, units); toast('رجعنا كل حاجة زي ما كانت'); }); };
+}
 // =====================================================================
 // قول أو اكتب: "عندي 5 تورنادو و10 دومينانس، وبعت 2 فانيليا"
 // =====================================================================

@@ -32,6 +32,7 @@ const set = (k, d) => (S.settings[k] ?? d);
 
 // ---------- cost (same formula as the sheet) ----------
 function cost(p, kind) {
+  if (kind !== 'tester' && p.cost_manual != null && p.cost_manual !== '') return +p.cost_manual; // مكتوبة بإيد في الشيت
   const ml = set('bottle_ml', 50), g = p.oil_g ?? 15;
   const liquid = (p.oil_price ?? 0) * g + Math.ceil((ml - g) * set('alcohol_l', 222) / 1000);
   return kind === 'tester' ? liquid * set('tester_ml', 10) / ml + set('tester_parts', 23) : liquid + set('parts', 138);
@@ -244,7 +245,7 @@ function demoApi() {
       else if (fn === 'create_order') r = mk(a.p);
       else if (fn === 'add_purchase') r = addPurchase(a.p);
       else if (fn === 'import_sheet') {
-        for (const x of a.p.products || []) { const pr = P(x.id); if (pr) for (const k of ['oil_price', 'oil_g', 'plan_status', 'best_seller', 'original']) if (x[k] != null) pr[k] = x[k]; }
+        for (const x of a.p.products || []) { const pr = P(x.id); if (pr) for (const k of ['oil_price', 'oil_g', 'plan_status', 'best_seller', 'original']) if (x[k] != null) pr[k] = x[k]; if (pr && 'cost_manual' in x) pr.cost_manual = x.cost_manual; }
         for (const [k, v] of Object.entries(a.p.settings || {})) { const s = D.settings.find((y) => y.key === k); if (s) s.value = v; }
         log(null, 'import', null, `رفع ${a.p.file}: ${(a.p.products || []).length} عطر اتحدّث، ${Object.keys(a.p.settings || {}).length} إعداد`);
         r = { products: (a.p.products || []).length, settings: Object.keys(a.p.settings || {}).length, recipes: (a.p.recipes || []).length };
@@ -775,10 +776,11 @@ function vExpenses() {
 function shelfCard() {
   const ps = visible().filter((p) => p.have > 0);
   const ml = set('bottle_ml', 50);
-  let oil = 0, alc = 0, parts = 0, n = 0;
+  let oil = 0, alc = 0, parts = 0, man = 0, n = 0;
   for (const p of ps) {
     const g = p.oil_g ?? 15;
     n += p.have;
+    if (p.cost_manual != null && p.cost_manual !== '') { man += p.have * +p.cost_manual; continue; }
     oil += p.have * (p.oil_price ?? 0) * g;
     alc += p.have * Math.ceil((ml - g) * set('alcohol_l', 222) / 1000);
     parts += p.have * set('parts', 138);
@@ -787,8 +789,8 @@ function shelfCard() {
   const top = ps.map((p) => ({ p, v: p.have * cost(p, 'bottle') })).sort((a, b) => b.v - a.v).slice(0, 5)
     .map((x) => `<li><span><b>${esc(x.p.title)}</b>${og(x.p)} <span class="muted">${x.p.have} × ${money(cost(x.p, 'bottle'))}</span></span><b>${money(x.v)}</b></li>`).join('');
   return `<div class="card shelf"><div class="row"><div class="grow"><p class="muted" style="margin:0">بضاعة على الرف (للمعلومة، مش مصروف)</p>
-      <b class="big">${fmt(n)} زجاجة ≈ ${money(oil + alc + parts)}</b></div></div>
-    <div class="split"><span>زيت <b>${money(oil)}</b></span><span>كحول <b>${money(alc)}</b></span><span>إزاز وعلبة وباقي الخامات <b>${money(parts)}</b></span></div>
+      <b class="big">${fmt(n)} زجاجة ≈ ${money(oil + alc + parts + man)}</b></div></div>
+    <div class="split"><span>زيت <b>${money(oil)}</b></span><span>كحول <b>${money(alc)}</b></span><span>إزاز وعلبة وباقي الخامات <b>${money(parts)}</b></span>${man ? `<span>تكلفة مكتوبة بإيد <b>${money(man)}</b></span>` : ''}</div>
     <ul>${top}</ul>
     <p class="muted" style="margin:6px 0 0">بنفس معادلة الشيت. لما زجاجة تتباع، تكلفتها بتدخل في التقرير كتكلفة بضاعة.</p></div>`;
 }
@@ -865,17 +867,20 @@ function readPlan(wb) {
   const H = R[hi].map((c) => String(c ?? '').trim());
   const col = (re) => H.findIndex((h) => re.test(h));
   const cN = col(/^العطر$/), cP = col(/سعر جرام الزيت/), cG = col(/جرامات الزيت/), cS = col(/^الحالة$/), cB = col(/الأكثر مبيع/), cY = col(/اسم البراند/);
+  let cQ = col(/تكلفة التصنيع/); if (cQ < 0) cQ = 16; // عمود Q
   const list = [];
   for (let i = hi + 1; i < R.length; i++) {
     const r = R[i]; if (!r) continue;
     const name = r[cN];
-    if (!name || typeof r[cP] !== 'number' || typeof r[cG] !== 'number') { if (!name && list.length) break; continue; }
+    const hasOil = typeof r[cP] === 'number' && typeof r[cG] === 'number', hasQ = typeof r[cQ] === 'number';
+    if (!name || (!hasOil && !hasQ)) { if (!name && list.length) break; continue; }
     const s = String(name).trim();
     let orig = s, yaf = cY >= 0 && r[cY] ? String(r[cY]).trim() : '';
     const m = s.match(/^(.*?)\s*\(([^)]*)\)?\s*$/);
     if (m) { orig = m[1].trim(); if (!yaf && s.includes(')')) yaf = m[2].trim(); }
     if (!yaf) yaf = orig;
-    list.push({ sheet: s, yaf, original: orig, oil_price: +r[cP], oil_g: +r[cG],
+    list.push({ sheet: s, yaf, original: orig, oil_price: hasOil ? +r[cP] : null, oil_g: hasOil ? +r[cG] : null,
+      cost_manual: hasOil ? null : Math.round(+r[cQ] * 100) / 100,
       plan_status: cS >= 0 && r[cS] ? String(r[cS]).trim() : null,
       best_seller: cB >= 0 && r[cB] != null && String(r[cB]).trim() !== '' });
   }
@@ -913,8 +918,10 @@ async function planDiff(plan) {
   const f = (v) => (v == null ? '—' : g1(v));
   for (const [id, i] of match) {
     const p = prod(id), x = plan.list[i], ch = {}, txt = [];
-    if (+x.oil_price !== +p.oil_price) { ch.oil_price = x.oil_price; txt.push(`سعر الجرام ${f(p.oil_price)} ← ${f(x.oil_price)}`); }
-    if (+x.oil_g !== +p.oil_g) { ch.oil_g = x.oil_g; txt.push(`الجرامات ${f(p.oil_g)} ← ${f(x.oil_g)}`); }
+    if (x.oil_price != null && +x.oil_price !== +p.oil_price) { ch.oil_price = x.oil_price; txt.push(`سعر الجرام ${f(p.oil_price)} ← ${f(x.oil_price)}`); }
+    if (x.oil_g != null && +x.oil_g !== +p.oil_g) { ch.oil_g = x.oil_g; txt.push(`الجرامات ${f(p.oil_g)} ← ${f(x.oil_g)}`); }
+    const cmOld = p.cost_manual == null || p.cost_manual === '' ? null : +p.cost_manual;
+    if (x.cost_manual !== cmOld) { ch.cost_manual = x.cost_manual; txt.push(x.cost_manual != null ? `التكلفة: ${f(x.cost_manual)} (مكتوبة بإيد)` : 'التكلفة رجعت تتحسب بالمعادلة'); }
     if (x.plan_status && x.plan_status !== p.plan_status) { ch.plan_status = x.plan_status; txt.push(`${p.plan_status || '—'} ← ${x.plan_status}`); }
     if (x.best_seller !== !!p.best_seller) { ch.best_seller = x.best_seller; txt.push(x.best_seller ? 'بقى الأكثر مبيعًا' : 'اتشال من الأكثر مبيعًا'); }
     if (!p.original && x.original) { ch.original = x.original; txt.push(`الأصلي: ${x.original}`); }
@@ -928,8 +935,9 @@ async function planDiff(plan) {
     const key = nrm(x.yaf);
     if (usedKeys.has(key)) { dup.push(x.sheet); return; }
     const old = recipes.find((r) => r.key === key);
-    if (!old || +old.oil_price !== x.oil_price || +old.oil_g !== x.oil_g || (old.plan_status || null) !== x.plan_status || !!old.best_seller !== x.best_seller || old.original !== x.original) {
-      rec.push({ yaf_name: x.yaf, original: x.original, oil_price: x.oil_price, oil_g: x.oil_g, plan_status: x.plan_status, best_seller: x.best_seller });
+    const nn = (v) => (v == null ? null : +v);
+    if (!old || nn(old.oil_price) !== x.oil_price || nn(old.oil_g) !== x.oil_g || (old.plan_status || null) !== x.plan_status || !!old.best_seller !== x.best_seller || old.original !== x.original || (old.cost_manual == null ? null : +old.cost_manual) !== x.cost_manual) {
+      rec.push({ yaf_name: x.yaf, original: x.original, oil_price: x.oil_price, oil_g: x.oil_g, plan_status: x.plan_status, best_seller: x.best_seller, cost_manual: x.cost_manual });
     }
     fresh.push(x.sheet);
   });

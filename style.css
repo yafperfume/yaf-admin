@@ -190,3 +190,17 @@ textarea{width:100%;border:1px solid var(--bd);border-radius:10px;padding:9px 11
 .sbtn.plus{background:var(--wine2);color:#fff;border-color:var(--wine2)}
 .rv-val{min-width:26px;text-align:center;font-size:17px}
 .ctr button.dim{opacity:.35}
+
+/* fit on phones: page never wider than the screen */
+html,body{overflow-x:hidden;max-width:100%}
+main,.card,.sbar{min-width:0;max-width:100%}
+.ctrs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ctr{min-width:0;padding:6px 4px}
+@media(max-width:480px){
+  .ctrs{gap:6px}
+  .ctr .n{gap:3px}
+  .ctr button{width:30px;height:30px;font-size:16px}
+  .ctr b{min-width:22px;font-size:17px}
+  .ctr span{font-size:11px;white-space:nowrap}
+  .card{padding:12px 10px}
+}

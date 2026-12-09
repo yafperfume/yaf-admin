@@ -348,7 +348,7 @@ function describe(l) {
     case 'import': return `<b>${n}</b> ${note}`;
     case 'sheet': return `<b>${n}</b> ${note}`;
     case 'batch': return batchLine(n, l.note);
-    case 'undo': return `<b>${n}</b> تراجع عن: ${note}`;
+    case 'undo': return batchLine(n, l.note, 'تراجع عن');
     case 'purchase_del': return `<b>${n}</b> مسح مصروف: ${note}`;
     case 'sync': return `<b>${n}</b>: ${note}`;
     case 'error': return `<span class="neg">مشكلة في Shopify: ${note}</span>`;
@@ -1171,7 +1171,7 @@ function renderPbar() {
   } else if (L) {
     const m = Math.ceil((L.until - Date.now()) / 60000);
     bar.className = 'pbar done';
-    bar.innerHTML = `<span class="grow">اتحفظ: ${esc(L.summary)} <span class="muted">· التراجع متاح ${m} دقيقة</span></span>
+    bar.innerHTML = `<span class="grow">${batchLine('اتحفظ', L.summary).replace('اتحفظ</b> حفظ', 'اتحفظ</b>')} <span class="muted">· التراجع متاح ${m} دقيقة</span></span>
       <button class="btn sm" data-a="undo">تراجع</button>`;
   } else { bar.className = 'pbar'; bar.innerHTML = ''; }
   bar.hidden = !bar.innerHTML;
@@ -1220,7 +1220,7 @@ function openReview() {
 
 // ---------- الحفظ ----------
 // سطر الحفظ: كل عطر في مربع لوحده بالعدد بتاعه
-function batchLine(n, raw) {
+function batchLine(n, raw, verb = 'حفظ') {
   let [body, reason] = String(raw || '').split(' · السبب: ');
   const items = body.split('، ').filter(Boolean);
   let plus = 0;
@@ -1230,7 +1230,7 @@ function batchLine(n, raw) {
     if (m[2] === '+') plus += +m[3];
     return `<span class="bi ${m[2] === '+' ? 'up' : 'dn'}"><bdi>${esc(m[1])}</bdi> <b dir="ltr">${m[2]}${m[3]}</b></span>`;
   }).join('');
-  return `<b>${n}</b> حفظ${plus ? ` <b>${plus}</b> زجاجة` : ''}${items.length > 1 ? ` في ${items.length} عطر` : ''}${reason ? ` · <span class="muted">${esc(reason)}</span>` : ''}<div class="bgrid">${cells}</div>`;
+  return `<b>${n}</b> ${verb}${plus ? ` <b>${plus}</b> زجاجة` : ''}${items.length > 1 ? ` في ${items.length} عطر` : ''}${reason ? ` · <span class="muted">${esc(reason)}</span>` : ''}<div class="bgrid">${cells}</div>`;
 }
 function summarize(ops) {
   const parts = [];
@@ -1292,7 +1292,7 @@ async function doSave(reason) {
 }
 async function undoBatch() {
   const b = S.lastBatch; if (!b || b.until < Date.now()) { renderPbar(); return; }
-  ask('تراجع عن آخر حفظ؟', `هيرجع كل ده زي ما كان:<br><b>${esc(b.summary)}</b>`, 'أيوه، تراجع', () => run(async () => {
+  ask('تراجع عن آخر حفظ؟', `هيرجع كل ده زي ما كان:${batchLine('', b.summary, '')}`, 'أيوه، تراجع', () => run(async () => {
     const touched = new Set();
     for (const oid of b.orders) { const r = await API.rpc('delete_order', { p_order: oid }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }
     for (const s of b.statuses) { const r = await API.rpc('set_order_status', { p_order: s.oid, p_status: s.from }).catch(() => null); (r?.touched || []).forEach((t) => touched.add(t)); }

@@ -347,7 +347,7 @@ function describe(l) {
     case 'purchase': return `<b>${n}</b> سجّل مصروف: ${note}`;
     case 'import': return `<b>${n}</b> ${note}`;
     case 'sheet': return `<b>${n}</b> ${note}`;
-    case 'batch': return `<b>${n}</b> حفظ: ${note}`;
+    case 'batch': return batchLine(n, l.note);
     case 'undo': return `<b>${n}</b> تراجع عن: ${note}`;
     case 'purchase_del': return `<b>${n}</b> مسح مصروف: ${note}`;
     case 'sync': return `<b>${n}</b>: ${note}`;
@@ -1219,6 +1219,19 @@ function openReview() {
 }
 
 // ---------- الحفظ ----------
+// سطر الحفظ: كل عطر في مربع لوحده بالعدد بتاعه
+function batchLine(n, raw) {
+  let [body, reason] = String(raw || '').split(' · السبب: ');
+  const items = body.split('، ').filter(Boolean);
+  let plus = 0;
+  const cells = items.map((x) => {
+    const m = x.match(/^(.*) ([+−])(\d+)$/);
+    if (!m) return `<span class="bi"><bdi>${esc(x)}</bdi></span>`;
+    if (m[2] === '+') plus += +m[3];
+    return `<span class="bi ${m[2] === '+' ? 'up' : 'dn'}"><bdi>${esc(m[1])}</bdi> <b dir="ltr">${m[2]}${m[3]}</b></span>`;
+  }).join('');
+  return `<b>${n}</b> حفظ${plus ? ` <b>${plus}</b> زجاجة` : ''}${items.length > 1 ? ` في ${items.length} عطر` : ''}${reason ? ` · <span class="muted">${esc(reason)}</span>` : ''}<div class="bgrid">${cells}</div>`;
+}
 function summarize(ops) {
   const parts = [];
   for (const x of ops) {

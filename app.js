@@ -590,15 +590,33 @@ function vStock() {
   if (S.filter === 'out') list = list.filter((p) => p.have === 0);
   if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
-  if (q) list = list.filter((p) => (p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')).toLowerCase().includes(q));
+  if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
   const s30 = soldSince(30);
   list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
-  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" placeholder="ابحث عن عطر… (Tornado، Delina)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
+  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي… (ديزرت، Tornado)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
-  <div class="list">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
+  <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
+}
+// ---------- البحث: عربي أو إنجليزي، بالنطق (ديزرت = Desert) ----------
+function qSkel(t) {
+  t = String(t || '').toLowerCase()
+    .replace(/[إأآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/sh|ch/g, 'X').replace(/ph/g, 'f').replace(/gh/g, 'g').replace(/kh/g, 'k').replace(/th/g, 't').replace(/ck/g, 'k')
+    .replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/q/g, 'k').replace(/x/g, 'ks');
+  const M = { b: 'B', p: 'B', t: 'T', d: 'D', s: 'S', z: 'S', f: 'F', v: 'F', g: 'J', j: 'J', k: 'K', l: 'L', m: 'M', n: 'N', r: 'R', X: 'X',
+    'ب': 'B', 'پ': 'B', 'ت': 'T', 'ط': 'T', 'ث': 'S', 'س': 'S', 'ص': 'S', 'ز': 'S', 'ذ': 'S', 'ظ': 'S', 'د': 'D', 'ض': 'D', 'ج': 'J', 'غ': 'J', 'ق': 'K', 'ك': 'K', 'خ': 'K',
+    'ف': 'F', 'ڤ': 'F', 'ل': 'L', 'م': 'M', 'ن': 'N', 'ر': 'R', 'ش': 'X', '0': '0', '1': '1', '2': '2', '3': '3', '4': '4', '5': '5', '6': '6', '7': '7', '8': '8', '9': '9' };
+  let o = '';
+  for (const ch of t) { const m = M[ch]; if (m && m !== o.slice(-1)) o += m; }
+  return o;
+}
+const qNorm = (t) => String(t || '').toLowerCase().replace(/[إأآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652\u0640]/g, '');
+function qMatch(q, hay) {
+  const h = qNorm(hay), hs = qSkel(hay);
+  return qNorm(q).split(/\s+/).filter(Boolean).every((w) => { const k = qSkel(w); return h.includes(w) || (k.length >= 2 && hs.includes(k)); });
 }
 const origOf = (p) => (p && p.original && p.original.trim() && p.original.trim() !== (p.title || '').trim()) ? p.original.trim() : '';
 const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` : '';
@@ -621,7 +639,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
     <div class="ctrs">
       <div class="ctr"><span>عندنا</span><div class="n">
         <button data-a="have" data-id="${p.id}" data-d="-1" aria-label="ناقص">−</button>
-        <b data-a="sethave" data-id="${p.id}" title="اكتب العدد">${haveTxt}</b>
+        <b data-a="sethave" data-id="${p.id}" title="زوّد أو نقّص">${haveTxt}</b>
         <button class="plus" data-a="have" data-id="${p.id}" data-d="1" aria-label="زيادة">+</button></div></div>
       <div class="ctr"><span>اتباع زجاجة</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="bottle" aria-label="ناقص بيعة زجاجة"${pb ? '' : ' class="dim"'}>−</button><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
       <div class="ctr"><span>اتباع تستر</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="tester" aria-label="ناقص بيعة تستر"${pt ? '' : ' class="dim"'}>−</button><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
@@ -1484,7 +1502,26 @@ document.addEventListener('click', (e) => {
       addPending({ t: 'sell', id, k, n: d });
       S.pending.length ? openReview() : closeModal(); break;
     }
-    case 'sethave': { const p = prod(id); numberBox(`عندنا من ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف (جرد). الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
+    case 'sethave': {
+      const p = prod(id), now = project(p).have;
+      openModal(`<h3>${esc(p.title)}</h3><form class="form" id="nform"><p class="muted" style="margin:0">عندك دلوقتي <b>${now}</b>. اكتب عدد الزجاجات اللي عبّيتوها أو اللي هتنقصها بس (مش العدد كله).</p>
+        <input id="nval" type="number" min="1" step="1" inputmode="numeric" placeholder="مثلاً 2">
+        <div class="row"><button type="button" class="btn" data-a="close">إلغاء</button><span class="grow"></span><button type="button" class="btn" id="nminus">− نقّص</button><button class="btn primary">+ زوّد</button></div>
+        <a href="#" class="muted" data-a="setcount" data-id="${id}" style="font-size:13px">ولا عايز تكتب العدد كله (جرد)؟</a></form>`);
+      $('#nval').focus();
+      const go = (sign) => {
+        const n = Math.round(parseFloat($('#nval').value));
+        if (!(n > 0)) { toast('اكتب رقم الأول'); return; }
+        const d = sign * Math.min(n, sign < 0 ? now : n);
+        if (!d) { toast('مفيش زجاجات تتنقص'); return; }
+        closeModal(); addPending({ t: 'have', id, d });
+        toast(`كان عندك ${now} — ${d > 0 ? 'زوّدت' : 'نقّصت'} ${Math.abs(d)} — هيبقى ${now + d}. دوس حفظ تحت عشان يتسجل.`);
+      };
+      $('#nform').onsubmit = (e) => { e.preventDefault(); go(1); };
+      $('#nminus').onclick = () => go(-1);
+      break;
+    }
+    case 'setcount': { const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
     case 'oil': {
       const p = prod(id);
       openModal(`<h3>زيت ${esc(p.title)}</h3><p class="muted">عندك دلوقتي <b>${g1(p.oil_stock_g)} جم</b>، يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))} زجاجة.</p>
@@ -1527,7 +1564,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'q') { S.q = t.value; render(); return; }
+  if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }
   if (t.closest('#eform')) { if (t.name === 'unit_price') t.dataset.touched = '1'; if (t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); } calcExp(); return; }
   if (t.closest('#oform')) { if (t.dataset.i === 'u') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });

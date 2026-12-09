@@ -415,7 +415,8 @@ function setSync(s, msg = '') {
 // Calculations
 // =====================================================================
 const prod = (id) => S.products.find((p) => p.id === id);
-const visible = () => S.products.filter((p) => !p.hidden && p.shop_status !== 'GONE');
+const isOff = (p) => p.hidden || p.shop_status === 'GONE' || /يختف/.test(p.plan_status || ''); // يختفي في الشيت = مخفي هنا كمان
+const visible = () => S.products.filter((p) => !isOff(p));
 const lowAlert = () => set('low_alert', 2);
 
 function soldSince(days) {
@@ -585,7 +586,7 @@ function planBox(plan, limit = 99) {
 function vStock() {
   const q = S.q.trim().toLowerCase();
   const ms = monthSold(mKey(new Date()));
-  let list = S.products.filter((p) => S.filter === 'hidden' ? (p.hidden || p.shop_status === 'GONE') : (!p.hidden && p.shop_status !== 'GONE'));
+  let list = S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
   if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
   if (S.filter === 'out') list = list.filter((p) => p.have === 0);
   if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
@@ -653,7 +654,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
       <div class="muted">الزجاجة: سعر ${money(p.bottle_price)} · تكلفة ${money(cb)} · ربح ${money(p.bottle_price - cb)}<br>
         التستر: سعر ${money(p.tester_price)} · تكلفة ${money(ct)} · ربح ${money(p.tester_price - ct)}</div>
       <div class="row"><span class="muted grow">الشهر ده: ${sold.bottle} زجاجة و${sold.tester} تستر${p.shop_qty != null ? ' · على Shopify: ' + p.shop_qty : ''}</span>
-        <button class="btn sm" data-a="hide" data-id="${p.id}">${p.hidden ? 'إظهار' : 'إخفاء من القايمة'}</button></div>
+        <button class="btn sm" data-a="hide" data-id="${p.id}">${p.hidden ? 'إظهار' : 'إخفاء من القايمة'}</button>${/يختف/.test(p.plan_status || '') ? '<span class="muted"> (مخفي من الشيت: غيّر الحالة في الشيت عشان يظهر)</span>' : ''}</div>
     </div>` : ''}
   </div>`;
 }

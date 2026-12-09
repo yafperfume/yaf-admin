@@ -547,7 +547,7 @@ function vHome() {
   <div class="two">
     <div><h2>قرّب يخلص <small>${lowAlert()} أو أقل</small></h2>
       ${total === 0 ? '<div class="empty">لسه مفيش أعداد</div>' : low.length ? `<div class="list">${low.slice(0, 8).map((p) => `
-        <div class="card ${p.have ? 'low' : 'out'} row"><div class="grow"><span class="p-name">${esc(p.title)}</span> ${badge(p)}
+        <div class="card ${p.have ? 'low' : 'out'} row"><div class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)} ${badge(p)}
         <div class="p-sub">الزيت ${g1(p.oil_stock_g)} جم · يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))}</div></div>
         <button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`).join('')}</div>` : '<div class="empty">كله تمام</div>'}
     </div>
@@ -569,11 +569,11 @@ function planBox(plan, limit = 99) {
     const w = wk[x.p.id] || 0;
     const why = w ? `اتباع ${w} الأسبوع ده` : `اتباع ${x.sold} في آخر أسبوعين`;
     const oil = x.short ? `<span class="pill bad">ناقص ${g1(x.short)} جم زيت، اشتري</span>` : (x.p.oil_stock_g > 0 ? '<span class="pill ok">الزيت يكفي</span>' : '');
-    return `<li><span><b>${esc(x.p.title)}</b> ${why}، وعندك ${x.p.have}. اعمل <b>${x.make}</b> عشان يكفي ${days === 14 ? 'أسبوعين' : days + ' يوم'}.</span>${oil}</li>`;
+    return `<li><span><b>${esc(x.p.title)}</b>${og(x.p)} ${why}، وعندك ${x.p.have}. اعمل <b>${x.make}</b> عشان يكفي ${days === 14 ? 'أسبوعين' : days + ' يوم'}.</span>${oil}</li>`;
   }).join('');
   const ch = chances(new Set(plan.map((x) => x.p.id))).map((x) =>
-    `<li><span><b>${esc(x.p.title)}</b> بيكسبك <b>${money(x.profit)}</b> في الزجاجة (${x.pct}%)، وعندك ${x.p.have}${x.p.have ? '' : ' (خلص)'}. ليه ما نعملش منه ${lowAlert() + 3}؟</span></li>`).join('');
-  const slow = slowOnes().map((p) => `<li><span><b>${esc(p.title)}</b> عندك منه ${p.have}، ومااتباعش في آخر 30 يوم. ماتعملش منه دلوقتي.</span></li>`).join('');
+    `<li><span><b>${esc(x.p.title)}</b>${og(x.p)} بيكسبك <b>${money(x.profit)}</b> في الزجاجة (${x.pct}%)، وعندك ${x.p.have}${x.p.have ? '' : ' (خلص)'}. ليه ما نعملش منه ${lowAlert() + 3}؟</span></li>`).join('');
+  const slow = slowOnes().map((p) => `<li><span><b>${esc(p.title)}</b>${og(p)} عندك منه ${p.have}، ومااتباعش في آخر 30 يوم. ماتعملش منه دلوقتي.</span></li>`).join('');
   return `<div class="card plan">${head}
     ${need ? `<h3>محتاجين نعمل</h3><ul>${need}</ul>` : `<p class="muted">مفيش عطر محتاج يتعمل على حسب البيع${s14 ? '' : ' (لسه مفيش بيع نحسب عليه)'}.</p>`}
     ${ch ? `<h3>فرص</h3><ul>${ch}</ul>` : ''}
@@ -599,6 +599,9 @@ function vStock() {
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
 }
+const origOf = (p) => (p && p.original && p.original.trim() && p.original.trim() !== (p.title || '').trim()) ? p.original.trim() : '';
+const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` : '';
+const optName = (p) => esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
 function stockCard(p, sold) {
   const g = p.oil_g ?? 15, can = Math.floor((p.oil_stock_g || 0) / g);
   const cls = p.have === 0 ? 'out' : p.have <= lowAlert() ? 'low' : '';
@@ -610,7 +613,8 @@ function stockCard(p, sold) {
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
       <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}
-        <div class="p-sub">${esc(p.original || '')}${p.plan_status ? ' · ' + esc(p.plan_status) : ''}${p.tracked ? ' · متتبع' : ''}</div></div>
+${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
+        ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
     </div>
     <div class="ctrs">
@@ -637,7 +641,7 @@ function stockCard(p, sold) {
 
 // ---------- الأوردرات ----------
 function orderCard(o) {
-  const items = o.items.map((i) => `${esc(i.title || prod(i.product_id)?.title || '؟')}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`).join('، ');
+  const items = o.items.map((i) => `${esc(i.title || prod(i.product_id)?.title || '؟')}${og(prod(i.product_id))}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`).join('، ');
   const ps = pStatus(o.id);
   const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
@@ -661,7 +665,7 @@ function vOrders() {
   ${list.length ? list.map(orderCard).join('') : '<div class="empty">مفيش أوردرات هنا. أوردرات الموقع بتنزل لوحدها، والباقي سجّله بـ "+ أوردر من برّه".</div>'}`;
 }
 function orderForm() {
-  const opts = visible().map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join('');
+  const opts = visible().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><select data-i="p"><option value="">العطر…</option>${opts}</select>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
@@ -730,8 +734,8 @@ function vReport() {
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
     <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
-    <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. ${esc(r.p.title)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
-    <div class="card"><b>مابيتباعش الشهر ده</b> <span class="muted">(${none.length})</span><p class="muted" style="margin:6px 0 0">${none.map((p) => esc(p.title) + (p.have ? ` (${p.have})` : '')).join('، ') || 'كله اتباع منه'}</p></div>
+    <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. ${esc(r.p.title)}${og(r.p)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
+    <div class="card"><b>مابيتباعش الشهر ده</b> <span class="muted">(${none.length})</span><p class="muted" style="margin:6px 0 0">${none.map((p) => esc(p.title) + og(p) + (p.have ? ` (${p.have})` : '')).join('، ') || 'كله اتباع منه'}</p></div>
   </div>`;
 }
 
@@ -781,7 +785,7 @@ function shelfCard() {
   }
   if (!n) return '';
   const top = ps.map((p) => ({ p, v: p.have * cost(p, 'bottle') })).sort((a, b) => b.v - a.v).slice(0, 5)
-    .map((x) => `<li><span><b>${esc(x.p.title)}</b> <span class="muted">${x.p.have} × ${money(cost(x.p, 'bottle'))}</span></span><b>${money(x.v)}</b></li>`).join('');
+    .map((x) => `<li><span><b>${esc(x.p.title)}</b>${og(x.p)} <span class="muted">${x.p.have} × ${money(cost(x.p, 'bottle'))}</span></span><b>${money(x.v)}</b></li>`).join('');
   return `<div class="card shelf"><div class="row"><div class="grow"><p class="muted" style="margin:0">بضاعة على الرف (للمعلومة، مش مصروف)</p>
       <b class="big">${fmt(n)} زجاجة ≈ ${money(oil + alc + parts)}</b></div></div>
     <div class="split"><span>زيت <b>${money(oil)}</b></span><span>كحول <b>${money(alc)}</b></span><span>إزاز وعلبة وباقي الخامات <b>${money(parts)}</b></span></div>
@@ -789,7 +793,7 @@ function shelfCard() {
     <p class="muted" style="margin:6px 0 0">بنفس معادلة الشيت. لما زجاجة تتباع، تكلفتها بتدخل في التقرير كتكلفة بضاعة.</p></div>`;
 }
 function expenseForm(kind = 'oil', productId = '') {
-  const opts = S.products.filter((p) => p.shop_status !== 'GONE').map((p) => `<option value="${p.id}" ${p.id === productId ? 'selected' : ''}>${esc(p.title)}</option>`).join('');
+  const opts = S.products.filter((p) => p.shop_status !== 'GONE').map((p) => `<option value="${p.id}" ${p.id === productId ? 'selected' : ''}>${optName(p)}</option>`).join('');
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   openModal(`<h3>مصروف جديد</h3><form class="form" id="eform">
     <div class="seg kinds">${Object.entries(KIND).map(([k, t]) => `<button type="button" class="${k === kind ? 'on delivered' : ''}" data-a="ekind" data-v="${k}">${t}</button>`).join('')}</div>

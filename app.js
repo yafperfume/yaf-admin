@@ -69,7 +69,7 @@ function supaApi() {
     },
     async load() {
       const since = new Date(); since.setMonth(since.getMonth() - 13); since.setDate(1);
-      const [p, st, mo, o, lg, mb, pu, sh] = await Promise.all([
+      const [p, st, mo, o, lg, mb, pu, sh, hd] = await Promise.all([
         sb.from('products').select('*').order('title'),
         sb.from('settings').select('*'),
         sb.from('months').select('*'),
@@ -78,8 +78,9 @@ function supaApi() {
         sb.from('members').select('*'),
         sb.from('purchases').select('*').gte('at', since.toISOString()).order('at', { ascending: false }),
         sb.from('sheet_files').select('*').order('at', { ascending: false }).limit(15),
+        sb.from('holdings').select('*').gt('qty', 0),
       ]);
-      return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh) };
+      return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh), holdings: hd.error ? [] : hd.data };
     },
     rpc: async (fn, args) => ok(await sb.rpc(fn, args)),
     async update(table, id, fields) { return ok(await sb.from(table).update(fields).eq('id', id).select().single()); },
@@ -310,6 +311,8 @@ async function reload() {
   S.purchases = d.purchases || [];
   S.sheets = d.sheets || [];
   S.members = Object.fromEntries((d.members || []).map((m) => [m.email.toLowerCase(), m.name]));
+  S.hold = {};
+  for (const h of d.holdings || []) (S.hold[h.product_id] ||= {})[h.holder] = h.qty;
   render();
   if (!$('#modal').hidden && $('#logList')) $('#logList').innerHTML = logList(S.logWho);
 }
@@ -327,8 +330,10 @@ const bidi = (s) => s.replace(/[A-Za-z#][A-Za-z0-9#'’.&*\- ]*[A-Za-z0-9](?: (?
 function describe(l) {
   const n = who(l.by_email), t = esc(prod(l.product_id)?.title || ''), note = bidi(esc(l.note || ''));
   switch (l.what) {
-    case 'have': return l.delta > 0 ? `<b>${n}</b> عبّى ${l.delta} زجاجة <b>${t}</b>${l.note ? ' · ' + note : ''}` : `<b>${n}</b> نقّص "عندنا" من <b>${t}</b> ${signed(l.delta)}`;
+    case 'have': return l.delta > 0 ? `<b>${n}</b> عبّى ${l.delta} زجاجة <b>${t}</b>${l.note ? ' · ' + note : ''}` : `<b>${n}</b> نقّص "عندنا" من <b>${t}</b> ${signed(l.delta)}${l.note ? ' · ' + note : ''}`;
     case 'count': return `<b>${n}</b> عمل جرد <b>${t}</b>: ${note}`;
+    case 'move': return `<b>${n}</b> <b>${t}</b>: ${note}`;
+    case 'holder': return `<b>${n}</b> <b>${t}</b>: ${note}`;
     case 'oil': return `<b>${n}</b> عدّل زيت <b>${t}</b> ${signed(l.delta)} جم · ${note}`;
     case 'order_new': {
       if (!l.by_email || l.by_email === 'shopify') return `أوردر جديد من <b>الموقع</b>: ${note}`;
@@ -523,9 +528,15 @@ function render() {
   if (keep && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep.s, keep.s); }
 }
 
+// الزجاجات عند مين
+const myEmail = () => (S.user?.email || '').toLowerCase();
+const people = () => Object.keys(S.members || {});
+const holds = (id) => Object.entries(S.hold?.[id] || {}).filter(([, q]) => q > 0).sort((a, b) => b[1] - a[1]);
+const holdTxt = (id) => holds(id).map(([e, q]) => `<bdi>${esc(who(e))}</bdi> ${q}`).join(' · ');
+const holderSelect = (name, sel) => `<select name="${name}" style="width:auto">${people().map((e) => `<option value="${e}" ${e === sel ? 'selected' : ''}>${esc(who(e))}</option>`).join('')}</select>`;
 const badge = (p) => {
   if (p.have === 0) return '<span class="pill bad">خلص</span>';
-  if (p.have <= lowAlert()) return `<span class="pill warn">فاضل ${p.have}</span>`;
+  if (p.have <= lowAlert()) { const h = holds(p.id); return `<span class="pill warn">فاضل ${p.have}${h.length ? ' عند ' + h.map(([e, q]) => `<bdi>${esc(who(e))}</bdi>${h.length > 1 ? ' ' + q : ''}`).join(' و') : ''}</span>`; }
   return '';
 };
 
@@ -596,7 +607,7 @@ function vStock() {
   const s30 = soldSince(30);
   list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
-  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي… (ديزرت، Tornado)" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
+  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
@@ -645,6 +656,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
       <div class="ctr"><span>اتباع زجاجة</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="bottle" aria-label="ناقص بيعة زجاجة"${pb ? '' : ' class="dim"'}>−</button><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
       <div class="ctr"><span>اتباع تستر</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="tester" aria-label="ناقص بيعة تستر"${pt ? '' : ' class="dim"'}>−</button><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
     </div>
+    ${holds(p.id).length ? `<div class="hold">عند: ${holds(p.id).map(([e, q]) => `<button class="chip" data-a="holder" data-id="${p.id}" data-v="${e}"><bdi>${esc(who(e))}</bdi> <b>${q}</b></button>`).join('')}</div>` : ''}
     <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
     ${open ? `<div class="more">
       <div class="g">
@@ -668,6 +680,8 @@ function orderCard(o) {
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}</span></div>
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
+    ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
+      <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row"><span class="muted grow">${esc([o.customer, o.city].filter(Boolean).join(' · '))}</span><b>${money(o.total)}</b></div>
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
       <span class="grow"></span><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
@@ -1504,22 +1518,44 @@ document.addEventListener('click', (e) => {
       S.pending.length ? openReview() : closeModal(); break;
     }
     case 'sethave': {
-      const p = prod(id), now = project(p).have;
-      openModal(`<h3>${esc(p.title)}</h3><form class="form" id="nform"><p class="muted" style="margin:0">عندك دلوقتي <b>${now}</b>. اكتب عدد الزجاجات اللي عبّيتوها أو اللي هتنقصها بس (مش العدد كله).</p>
+      const p = prod(id), now = p.have;
+      if (S.pending.some((x) => x.id === id)) { toast('فيه تعديلات على العطر ده مستنية الحفظ. احفظها الأول.'); break; }
+      openModal(`<h3>${esc(p.title)}</h3><form class="form" id="nform"><p class="muted" style="margin:0">عندنا دلوقتي <b>${now}</b>${holds(id).length ? ` (${holdTxt(id)})` : ''}. اكتب عدد الزجاجات اللي عبّيتوها أو اللي هتنقصها بس (مش العدد كله).</p>
         <input id="nval" type="number" min="1" step="1" inputmode="numeric" placeholder="مثلاً 2">
+        <label class="row" style="align-items:center">عند مين؟ ${holderSelect('h', myEmail())}</label>
         <div class="row"><button type="button" class="btn" data-a="close">إلغاء</button><span class="grow"></span><button type="button" class="btn" id="nminus">− نقّص</button><button class="btn primary">+ زوّد</button></div>
         <a href="#" class="muted" data-a="setcount" data-id="${id}" style="font-size:13px">ولا عايز تكتب العدد كله (جرد)؟</a></form>`);
       $('#nval').focus();
       const go = (sign) => {
-        const n = Math.round(parseFloat($('#nval').value));
+        const n = Math.round(parseFloat($('#nval').value)), h = $('#nform').h.value, hq = S.hold?.[id]?.[h] || 0;
         if (!(n > 0)) { toast('اكتب رقم الأول'); return; }
-        const d = sign * Math.min(n, sign < 0 ? now : n);
-        if (!d) { toast('مفيش زجاجات تتنقص'); return; }
-        closeModal(); addPending({ t: 'have', id, d });
-        toast(`كان عندك ${now} — ${d > 0 ? 'زوّدت' : 'نقّصت'} ${Math.abs(d)} — هيبقى ${now + d}. دوس حفظ تحت عشان يتسجل.`);
+        if (sign < 0 && n > hq) { toast(`${who(h)} عنده ${hq} بس`); return; }
+        const d = sign * n;
+        closeModal();
+        run(async () => {
+          const g = p.oil_g ?? 15, useOil = d > 0 && set('oil_on_plus', 1) === 1 && (+p.oil_stock_g || 0) >= g * d;
+          replaceProduct(await API.rpc('adjust_have_by', { p_id: id, p_delta: d, p_use_oil: useOil, p_holder: h }));
+          await reload(); queuePush([id]);
+          toast(`كان عندنا ${now} — ${d > 0 ? 'زوّدت' : 'نقّصت'} ${n} ${d > 0 ? 'عند' : 'من عند'} ${who(h)} — بقى ${prod(id).have} ✓`);
+        });
       };
       $('#nform').onsubmit = (e) => { e.preventDefault(); go(1); };
       $('#nminus').onclick = () => go(-1);
+      break;
+    }
+    case 'holder': {
+      const p = prod(id), e0 = v, q0 = S.hold?.[id]?.[e0] || 0;
+      openModal(`<h3>${esc(p.title)} عند <bdi>${esc(who(e0))}</bdi>: ${q0}</h3>
+        <form class="form" id="mvform"><b>نقل زجاجات لحد تاني</b>
+          <div class="row"><input name="n" type="number" min="1" max="${q0}" step="1" inputmode="numeric" placeholder="كام" style="width:90px"> لـ ${holderSelect('to', people().find((x) => x !== e0))}<button class="btn primary">انقل</button></div></form>
+        <form class="form" id="cform"><b>جرد: اكتب اللي عند <bdi>${esc(who(e0))}</bdi> فعلًا</b>
+          <div class="row"><input name="n" type="number" min="0" step="1" inputmode="numeric" value="${q0}" style="width:90px"><button class="btn">حفظ الجرد</button></div></form>
+        <div class="row"><span class="grow"></span><button class="btn" data-a="close">قفل</button></div>`);
+      $('#mvform').onsubmit = (ev) => { ev.preventDefault(); const f = ev.target, n = Math.round(+f.n.value);
+        if (!(n > 0) || n > q0) { toast(`اكتب رقم من 1 لـ ${q0}`); return; }
+        closeModal(); run(async () => { await API.rpc('move_holding', { p_id: id, p_from: e0, p_to: f.to.value, p_n: n }); await reload(); toast(`اتنقل ${n} من ${who(e0)} لـ ${who(f.to.value)} ✓`); }); };
+      $('#cform').onsubmit = (ev) => { ev.preventDefault(); const n = Math.round(+ev.target.n.value); if (!(n >= 0)) return;
+        closeModal(); run(async () => { replaceProduct(await API.rpc('set_holding', { p_id: id, p_holder: e0, p_value: n })); await reload(); queuePush([id]); toast(`جرد ${who(e0)}: بقى ${n} ✓`); }); };
       break;
     }
     case 'setcount': { const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
@@ -1571,6 +1607,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.dataset.hitem && t.value) { run(async () => { await API.rpc('set_item_holder', { p_item: +t.dataset.hitem, p_holder: t.value }); await reload(); toast(`اتسجل إنها من عند ${who(t.value)} ✓`); }); return; }
   if (t.id === 'omonth') { S.omonth = t.value; render(); }
   if (t.id === 'emonth') { S.emonth = t.value; render(); }
   if (t.id === 'sheetFile' && t.files?.[0]) { const f = t.files[0]; t.value = ''; importSheet(f); }

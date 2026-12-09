@@ -213,3 +213,7 @@ main,.card,.sbar{min-width:0;max-width:100%}
 /* inspired-by names */
 .orig{font-size:12px;color:var(--mut);font-weight:400}
 .p-name+.pill,.p-head .pill{vertical-align:middle}
+.hold{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--mut);margin:6px 0 2px}
+.hold .chip{padding:3px 10px;font-size:13px}
+.o-hold{font-size:13px;margin:4px 0}
+.o-hold select{padding:4px 8px;font-size:13px}

@@ -362,7 +362,18 @@ const dayLabel = (d) => {
 };
 const tfmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
 function logList(person, limit = 300) {
-  const rows = S.log.filter((l) => !person || (person === 'Shopify' ? who(l.by_email) === 'Shopify' : who(l.by_email) === person)).slice(0, limit);
+  // الحفظ بيتكتب سطر واحد ملخص، فالسطور التفصيلية بتاعته مش بتتكرر تحته
+  const all = S.log.filter((l) => !person || (person === 'Shopify' ? who(l.by_email) === 'Shopify' : who(l.by_email) === person));
+  const rows = [];
+  let cover = null;
+  for (const l of all) {
+    const t = new Date(l.at).getTime();
+    if (l.what === 'batch' || l.what === 'undo') cover = { by: l.by_email, t };
+    else if (cover && l.by_email === cover.by && cover.t - t <= 5 * 60000 && ['have', 'count', 'order_new', 'status'].includes(l.what)) continue;
+    else if (cover && cover.t - t > 5 * 60000) cover = null;
+    rows.push(l);
+    if (rows.length >= limit) break;
+  }
   if (!rows.length) return '<li class="muted">لسه مفيش تعديلات</li>';
   let day = '', html = '';
   for (const l of rows) {

@@ -381,8 +381,13 @@ function todaySummary() {
     const x = (by[k] ||= { b: 0, t: 0 });
     for (const it of o.items) x[it.kind === 'tester' ? 't' : 'b'] += it.qty;
   }
-  const parts = Object.entries(by).map(([k, x]) => `<b>${esc(k)}</b> ${k === 'الموقع' ? 'باع' : 'باع'} ${x.b} زجاجة${x.t ? ` و${x.t} تستر` : ''}`);
-  return parts.length ? 'النهارده: ' + parts.join(' · ') : 'لسه مفيش بيع النهارده';
+  const parts = Object.entries(by).map(([k, x]) => `<b>${esc(k)}</b> باع ${x.b} زجاجة${x.t ? ` و${x.t} تستر` : ''}`);
+  // مين ضاف كام زجاجة النهارده
+  const add = {};
+  for (const l of S.log) if (l.what === 'have' && +l.delta > 0 && new Date(l.at) >= t0) { const k = who(l.by_email); add[k] = (add[k] || 0) + +l.delta; }
+  const adds = Object.entries(add).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<b><bdi>${esc(k)}</bdi></b> ضاف ${n} زجاجة`);
+  const all = [...adds, ...parts];
+  return all.length ? 'النهارده: ' + all.join(' · ') : 'لسه مفيش حاجة النهارده';
 }
 function openLog() {
   const people = [...new Set(S.log.map((l) => who(l.by_email)))];
@@ -552,7 +557,7 @@ function vHome() {
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
   return `${setup}
   <div class="metrics">
-    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف${total && low.length ? ` · ${low.length} قرّب يخلص` : ''}</small></div>
+    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف${total && low.length ? ` · ${low.length} قرّب يخلص` : ''}</small></div>
     <div class="m"><p>اتباع الشهر ده</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
     <div class="m ${m.net < 0 ? 'bad' : ''}"><p>صافي الربح</p><b>${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
     <div class="m"><p>مستني استلام</p><b>${pend.length}</b><small>${money(pend.reduce((a, o) => a + (+o.total || 0), 0))}</small></div>
@@ -571,6 +576,12 @@ function vHome() {
     <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn sm" data-a="logall">كل التعديلات</button></div></div>
   <h2>آخر الأوردرات</h2>
   ${S.orders.length ? S.orders.slice(0, 5).map(orderCard).join('') : '<div class="empty">لسه مفيش أوردرات</div>'}`;
+}
+function holderTotals() {
+  const t = {}, vis = new Set(visible().map((p) => p.id));
+  for (const [id, hs] of Object.entries(S.hold || {})) if (vis.has(id)) for (const [e, q] of Object.entries(hs)) t[e] = (t[e] || 0) + q;
+  const x = Object.entries(t).filter(([, q]) => q > 0).sort((a, b) => b[1] - a[1]);
+  return x.length ? x.map(([e, q]) => `<bdi>${esc(who(e))}</bdi> ${q}`).join(' · ') + '<br>' : '';
 }
 function planBox(plan, limit = 99) {
   const s7 = sumVals(soldSince(7)), s14 = sumVals(soldSince(14)), prev = s14 - s7, made = filledSince(7);

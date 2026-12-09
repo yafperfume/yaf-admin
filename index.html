@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=202612090530">
+<link rel="stylesheet" href="style.css?v=202612090615">
 </head>
 <body>
 <div id="login" class="login" hidden>
@@ -36,6 +36,7 @@
     <div class="brand">YAF <span>الإدارة</span></div>
     <div class="top-r">
       <span id="syncDot" class="sync" title="Shopify"></span>
+      <button class="icon refresh" data-a="hardrefresh" aria-label="تحديث" title="تحديث">↻</button>
       <button class="icon gear" data-tab="settings" aria-label="الإعدادات" title="الإعدادات">⚙</button>
       <button class="icon out" data-a="logout">خروج</button>
     </div>
@@ -53,10 +54,11 @@
 </div>
 
 <div id="modal" class="modal" hidden><div class="sheet" id="sheet"></div></div>
+<div id="ptr" class="ptr" hidden>↻</div>
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=202612090530"></script>
-<script src="app.js?v=202612090530"></script>
+<script src="config.js?v=202612090615"></script>
+<script src="app.js?v=202612090615"></script>
 </body>
 </html>

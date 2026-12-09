@@ -1440,6 +1440,7 @@ document.addEventListener('click', (e) => {
   if (el.tagName === 'A') e.preventDefault();
   switch (a) {
     case 'tab': S.view = v; render(); break;
+    case 'hardrefresh': hardRefresh(); break;
     case 'logout': run(API.logout).then(() => location.reload()); break;
     case 'filter': S.filter = v; render(); break;
     case 'ofilter': S.ofilter = v; render(); break;
@@ -1633,7 +1634,59 @@ async function boot() {
   } catch (_) {}
   try { await reload(); }
   catch (e) { $('#view').innerHTML = `<div class="empty">مقدرتش أجيب البيانات: ${esc(e.message)}<br>لو الحساب ده مش من الـ3 المسموح لهم، مش هيشوف حاجة.</div>`; }
+  restoreCarry();
   API.subscribe(softReload);
 }
+// ---------- refresh: button, pull-down, auto-update ----------
+const MY_V = (document.currentScript && (document.currentScript.src.match(/v=(\d+)/) || [])[1]) || '';
+function goFresh() {
+  if (S.pending.length) { try { localStorage.setItem('yafCarry', JSON.stringify({ who: S.user?.email || '', at: Date.now(), ops: S.pending })); } catch (_) {} }
+  S.pending = [];
+  location.replace(location.pathname + '?r=' + Date.now());
+}
+function hardRefresh() {
+  if (S.pending.length) ask('استنى، عندك تعديلات لسه ماتحفظتش', `${opCount()} تعديل. لو عملت تحديث هحتفظلك بيهم، وبعد التحديث أسألك تكمّل عليهم ولا لأ.`, 'تحديث', goFresh);
+  else goFresh();
+}
+function restoreCarry() {
+  let C = null;
+  try { C = JSON.parse(localStorage.getItem('yafCarry') || 'null'); localStorage.removeItem('yafCarry'); } catch (_) {}
+  if (!C || !Array.isArray(C.ops) || !C.ops.length || C.who !== (S.user?.email || '') || Date.now() - C.at > 864e5) return;
+  const n = C.ops.reduce((a, x) => a + (x.t === 'have' ? Math.abs(x.d) : x.t === 'sell' ? x.n : 1), 0);
+  ask('تكمّل التعديلات اللي كانت عندك؟', `قبل التحديث كان عندك ${n} تعديل لسه ماتحفظش.`, 'كمّل عليهم', () => { S.pending = C.ops; render(); });
+}
+async function checkUpdate() {
+  if (!MY_V || S.pending.length) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    if (j.v && j.v !== MY_V) goFresh();
+  } catch (_) {}
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 20000) checkUpdate();
+});
+(() => {
+  let y0 = null, dy = 0; const ind = () => $('#ptr');
+  document.addEventListener('touchstart', (e) => {
+    y0 = (scrollY <= 0 && $('#modal').hidden && e.touches.length === 1) ? e.touches[0].clientY : null; dy = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    const el = ind(); if (!el) return;
+    if (dy > 10) { el.hidden = false; el.style.transform = `translateY(${Math.min(dy, 90) - 40}px) rotate(${dy * 3}deg)`; el.classList.toggle('go', dy > 80); }
+    else el.hidden = true;
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    const el = ind(); if (el) el.hidden = true;
+    if (y0 != null && dy > 80) hardRefresh();
+    y0 = null; dy = 0;
+  });
+})();
+setTimeout(checkUpdate, 3000);
+
 start();
 })();

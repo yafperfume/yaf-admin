@@ -523,7 +523,7 @@ function monthStats(key) {
   const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0 };
   for (const o of out) {
     r.discount += +o.discount || 0;
-    if (o.free_shipping) r.freeShip += set('ship_cost', 120);
+    r.freeShip += shipCost(o); // تكلفة الشحن المسجلة على كل أوردر
     r.cogs += set('order_pack', 2);
     if (o.status === 'sent') r.pending++;
     for (const it of o.items) {
@@ -730,6 +730,34 @@ const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` :
 const ogDash = (p) => origOf(p) ? `<span class="n-orig">— مستوحى من ${esc(origOf(p))}</span>` : '';
 const optName = (p) => esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
 // عطر اتعدّ: يا إما له حركة مخزون في السجل، يا إما رقمه أكبر من صفر
+// ---------- تكلفة الشحن: اللي بيدفعه البراند، مش العميل ----------
+// الزونات: 100 القاهرة الكبرى والدلتا والقناة · 95 إسكندرية · 115 بني سويف/الفيوم/المنيا/أسيوط
+// 125 سوهاج · 135 قنا/الأقصر/أسوان · 195 مطروح/البحر الأحمر/سيناء/الوادي الجديد
+const SHIP_ZONES = [
+  { cost: 100, names: ['القاهره','الجيزه','القليوبيه','الشرقيه','الدقهليه','الغربيه','المنوفيه','كفر الشيخ','البحيره','دمياط','بورسعيد','بور سعيد','الاسماعيليه','السويس','حلوان','شبرا الخيمه','مدينه نصر','المعادي','اكتوبر','6 اكتوبر','الشيخ زايد','طنطا','المنصوره','الزقازيق','بنها','دمنهور','بلبيس','العاشر من رمضان','القنطره','فايد','العاصمه الاداريه','بدر','15 مايو','المحله','كفر الدوار','ابو حماد','الاسماعيليه'] },
+  { cost: 95, names: ['الاسكندريه','اسكندريه','سموحه','العجمي','المنتزه','العامريه','برج العرب','ابو قير','الدخيله'] },
+  { cost: 115, names: ['بني سويف','بني سويف','الفيوم','المنيا','اسيوط','ببا','سمالوط','مغاغه','بني مزار','ملوي'] },
+  { cost: 125, names: ['سوهاج','طهطا','جرجا','اخميم'] },
+  { cost: 135, names: ['قنا','الاقصر','اسوان','نجع حمادي','ارمنت','ادفو','كوم امبو'] },
+  { cost: 195, names: ['مطروح','مرسي مطروح','البحر الاحمر','الغردقه','سفاجا','القصير','مرسي علم','جنوب سيناء','شرم الشيخ','دهب','نويبع','طابا','شمال سيناء','العريش','الوادي الجديد','الخارجه','الداخله','حلايب','شلاتين','راس غارب'] },
+];
+const normCity = (s) => String(s || '').replace(/[أإآا]/g, 'ا').replace(/[ىي]/g, 'ي').replace(/[ةه]/g, 'ه').replace(/\s+/g, ' ').trim();
+const zoneCost = (city) => {
+  const c = normCity(city);
+  if (!c) return null;
+  for (const z of SHIP_ZONES) if (z.names.some((n) => { const nn = normCity(n); return c === nn || c.includes(nn) || nn.includes(c); })) return z.cost;
+  return null;
+};
+// تكلفة الشحن المسجلة على الأوردر (null = لسه ماتحددتش، بتتحسب صفر لحد ما تتظبط)
+const shipCost = (o) => (o && o.shipping_cost != null ? +o.shipping_cost : 0);
+// نوع الشحن المعروض في الكارت: حسب المحافظة / بدون شحن / مبلغ يدوي / لسه
+const shipModeOf = (o) => {
+  if (!o || o.shipping_cost == null) return 'none';
+  const z = zoneCost(o.city);
+  if (z != null && +o.shipping_cost === z) return 'zone';
+  if (+o.shipping_cost === 0) return 'none';
+  return 'manual';
+};
 const isCounted = (p) => (S.counted?.has(p.id)) || project(p).have > 0;
 // لافتة الكمية: 0 نفدت · 1 آخر قزازة · 2 قرب يخلص
 function stockNote(p) {
@@ -789,6 +817,7 @@ function orderCard(o) {
     ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row"><span class="muted grow">${esc([o.customer, o.city].filter(Boolean).join(' · '))}</span><b>${money(o.total)}</b></div>
+    <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
       <span class="grow"></span><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
   </div>`;
@@ -853,7 +882,9 @@ function orderForm() {
       <button type="button" class="btn sm" data-a="addrow" style="margin-top:6px">+ منتج</button></div>
     <div class="row"><label class="grow">خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
       <label class="grow">شحن دفعه العميل<input name="shipping_paid" type="number" min="0" value="0"></label></div>
-    <label class="chk"><input name="free_shipping" type="checkbox"> الشحن علينا (مجاني للعميل)</label>
+    <div class="row"><label class="grow">تكلفة الشحن علينا<select name="ship_mode"><option value="zone">حسب المحافظة</option><option value="none">بدون شحن / تسليم يد بيد</option><option value="manual">مبلغ يدوي</option></select></label>
+      <label class="grow">المبلغ (للمبلغ اليدوي)<input name="ship_manual" type="number" min="0" placeholder="ج"></label></div>
+    <label class="chk"><input name="free_shipping" type="checkbox"> الشحن مجاني على العميل</label>
     <label>ملاحظة<input name="note"></label>
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
     <p class="err" id="oerr"></p></form>`);
@@ -891,7 +922,7 @@ function vReport() {
   const none = sellable().filter((p) => !ms[p.id]);
   return `<h2>التقرير الشهري <small>بالجنيه · الأوردرات اللي اترفضت أو اتلغت مش محسوبة</small></h2>
   <div class="tbl-wrap"><table>
-    <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">الشحن المجاني</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
+    <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">شحن علينا</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td><a href="#" data-a="rmonth" data-v="${r.key}">${mfmt.format(mDate(r.key))}</a></td>
       ${cell(r.pieces)}${cell(r.revenue)}${cell(r.discount)}${cell(r.cogs)}${cell(r.freeShip)}${cell(r.sale)}
       ${inp(r.key, 'fixed', r.fixed)}${inp(r.key, 'ads', r.ads)}${inp(r.key, 'other', r.otherManual, r.otherAuto ? `<div class="muted" style="font-size:11px">+ ${fmt(r.otherAuto)} من المصروفات</div>` : '')}
@@ -899,12 +930,12 @@ function vReport() {
       <td class="num"><a href="#" data-a="expmonth" data-v="${r.key}">${fmt(r.buy)}</a></td></tr>`).join('')}
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
   </table></div>
-  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. الشحن المجاني = ${set('ship_cost', 120)} ج على كل أوردر الشحن فيه علينا. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
+  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي)، والأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
   <b>المشتريات</b> (زيت وخامات) مش بتتخصم من صافي الربح، لأن تمنها بيدخل في تكلفة البضاعة لما الزجاجة تتباع. هي موجودة عشان تعرف الفلوس راحت فين.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
     <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
-    <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن مجاني ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
+    <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن علينا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
     <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
@@ -1713,6 +1744,11 @@ document.addEventListener('click', (e) => {
     }
     case 'hardrefresh': hardRefresh(); break;
     case 'logout': run(API.logout).then(() => location.reload()); break;
+    case 'shipedit': {
+      const o = S.orders.find((x) => String(x.id) === String(id));
+      numberBox('تكلفة الشحن علينا', `المحافظة: ${esc(o?.city || 'مش مكتوبة')} · زون المحافظة: ${zoneCost(o?.city) == null ? 'مش معروف' : money(zoneCost(o?.city))}. اكتب الرقم اللي البراند دفعه.`, o?.shipping_cost ?? 0, (n) => run(async () => { await API.update('orders', id, { shipping_cost: Math.max(0, n) }); await reload(); render(); toast('تسجلت تكلفة الشحن'); }), 5);
+      break;
+    }
     case 'filter': S.filter = v; render(); syncUrl(); break;
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
@@ -1894,9 +1930,16 @@ document.addEventListener('submit', (e) => {
   }
   if (stockErr) { $('#oerr').textContent = stockErr; return; }
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
+  // تكلفة الشحن علينا: حسب محافظة الأوردر، أو صفر، أو مبلغ يدوي
+  const shipMode = val('ship_mode') || 'zone';
+  let ship = null;
+  if (shipMode === 'none') ship = 0;
+  else if (shipMode === 'manual') ship = Math.max(0, +val('ship_manual') || 0);
+  else { const z = zoneCost(val('city')); ship = z == null ? null : z; }
   const p = {
     source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
     discount: +val('discount') || 0, shipping_paid: +val('shipping_paid') || 0, free_shipping: !!(fe.free_shipping && fe.free_shipping.checked), note: val('note') || null, items,
+    shipping_cost: ship,
   };
   const save = () => run(async () => { const r = await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast('الأوردر اتسجل'); });
   save();

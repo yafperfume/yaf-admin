@@ -90,7 +90,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-of
 
 /* stock card */
 .sbar{position:sticky;top:52px;z-index:10;background:var(--bg);padding:8px 0}
-.chips{display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding-top:8px}
 .chip{border:1px solid var(--bd);background:var(--card);border-radius:20px;padding:4px 12px;font-size:14px;white-space:nowrap;cursor:pointer}
 .chip.on{background:var(--wine2);border-color:var(--wine2);color:#fff}
 .p-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;cursor:pointer}

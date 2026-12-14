@@ -246,3 +246,50 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .ulist{display:grid;gap:8px;max-height:55vh;overflow:auto}
 .urow{align-items:center;border-bottom:1px solid var(--bd);padding-bottom:8px}
 .urow .bgrid{margin-top:0}
+
+/* ===== لوحة مرتبة ===== */
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;padding:10px 12px}
+@media(min-width:560px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat{display:grid;gap:1px;padding:6px 2px}
+.stat span{font-size:12px;color:var(--mut)}
+.stat b{font-size:19px;color:var(--wine);font-weight:700;line-height:1.2}
+.stat b.neg{color:var(--bad)}
+.stat small{font-size:11px;color:var(--mut)}
+.stats-foot{grid-column:1/-1;border-top:1px solid var(--bd);margin-top:6px;padding-top:6px;font-size:12px;color:var(--mut)}
+.need .nhead{padding-bottom:2px}
+.need .nfoot{border-top:1px solid var(--bd);margin-top:4px;padding-top:6px;font-size:13px}
+.nrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd);min-width:0}
+.nrow:last-child{border-bottom:0}
+.n-info{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px;overflow:hidden}
+.n-info .p-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.n-info .orig,.n-info .pill{white-space:nowrap;flex:none;font-size:11px}
+@media(max-width:559px){.n-info .orig{display:none}}
+.n-num{flex:none;min-width:22px;text-align:center;font-weight:700;color:var(--wine)}
+.n-num.zero{color:var(--bad)}
+.n-btn{flex:none;padding:5px 9px;font-size:12px;white-space:nowrap}
+.week .week-line{margin:6px 0 0;font-size:14px;line-height:1.6}
+.log.compact ul{margin:6px 0 0}
+.log.compact li{display:flex;gap:8px;align-items:baseline;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bd);min-width:0}
+.log.compact li:last-child{border-bottom:0}
+.log.compact li .t{flex:none;font-size:11px;color:var(--mut)}
+.log.compact li>span:last-child{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log.compact li.day{display:none}
+
+/* شاشة كبيرة: عمود واحد مريح + الأوردرات اتنين جنب بعض */
+@media(min-width:900px){
+  #view{max-width:1000px;margin-inline:auto}
+  .ogrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+  .ogrid .card{margin-bottom:0}
+}
+
+/* كارت المخزون: عنابي زي الأول، بس سطرين */
+.shelf2{padding:11px 14px;background:var(--wine);border-color:var(--wine)}
+.shelf2 .sh-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.shelf2 .sh-lbl{font-size:12px;color:#e9d8b4}
+.shelf2 .sh-num{font-size:21px;color:#fff;font-weight:700}
+.shelf2 .sh-val{font-size:13px;color:var(--gold);font-weight:600}
+.shelf2 .sh-hold{font-size:12.5px;color:#e9d8b4;margin-top:3px}
+.shelf2 .sh-hold bdi,.shelf2 .sh-hold b{color:#fff;font-weight:700}
+/* ٣ أرقام في سطر واحد على الموبايل */
+.stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+.stat b{font-size:17px}

@@ -615,7 +615,7 @@ function vHome() {
   const stats = `<div class="card stats">
     <div class="stat"><span>اتباع الشهر</span><b>${fmt(m.pieces)}</b><small>${money(m.revenue - m.discount)}</small></div>
     <div class="stat"><span>صافي الربح</span><b class="${m.net < 0 ? 'neg' : ''}">${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
-    <div class="stat"><span>مستني استلام</span><b>${pend.length || '٠'}</b><small>${pend.length ? money(pend.reduce((a, o) => a + (+o.total || 0), 0)) : 'مفيش'}</small></div>
+    <div class="stat"><span>مستني استلام</span><b>${pend.length || '0'}</b><small>${pend.length ? money(pend.reduce((a, o) => a + (+o.total || 0), 0)) : 'مفيش'}</small></div>
   </div>`;
   // كارت المخزون: إجمالي الزجاجات + عند مين + قيمتهم لو اتباعوا (سطرين بالكتير)
   const shelf = `<div class="card shelf2">

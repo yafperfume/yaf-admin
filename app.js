@@ -630,12 +630,15 @@ function planBox(plan, limit = 99) {
 function vStock() {
   const q = S.q.trim().toLowerCase();
   const ms = monthSold(mKey(new Date()));
-  let list = S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
-  if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
-  if (S.filter === 'out') list = list.filter((p) => p.have === 0);
-  if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
-  if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
-  if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
+  // البحث بيدوّر في كل العطور — حتى المسودة والمؤرشف والمخفي واللي اتشال من شوبيفاي
+  let list = q ? S.products.slice() : S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
+  if (!q) {
+    if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
+    if (S.filter === 'out') list = list.filter((p) => p.have === 0);
+    if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
+    if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
+    if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
+  }
   if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
   const s30 = soldSince(30);
@@ -677,7 +680,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}
+      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>

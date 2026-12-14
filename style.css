@@ -158,6 +158,15 @@ td input{width:86px;padding:4px 6px;text-align:left;direction:ltr}
 .pk-tag{color:var(--bad);font-size:12px;font-weight:600}
 .pk-have{color:var(--mut);font-size:12px}
 .pk-empty{padding:9px 10px;color:var(--mut);font-size:13px}
+/* الموبايل: كل حاجة في سطر لوحدها — العطر، وبعده النوع والعدد والشيل، والسعر تحتهم */
+@media(max-width:560px){
+  .item-row{display:flex;flex-wrap:wrap;gap:6px}
+  .item-row .pk{flex:1 1 100%}
+  .item-row [data-i=k]{flex:1 1 auto;min-width:0}
+  .item-row [data-i=q]{flex:0 0 64px}
+  .item-row button[data-a=rmrow]{flex:0 0 32px;align-self:center}
+  .item-row [data-i=u]{flex:1 1 100%;order:1}
+}
 .vers{list-style:none;padding:0;margin:6px 0 0;font-size:14px}.vers li{padding:4px 0;border-bottom:1px solid var(--bd)}
 .imp ul{margin:4px 0 12px;padding-inline-start:18px;font-size:14px}
 .imp li{margin:3px 0}

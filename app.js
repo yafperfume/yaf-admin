@@ -595,8 +595,15 @@ function vHome() {
   const setup = S.products.length === 0
     ? `<div class="card low"><b>أول خطوة:</b> روح <a href="#" data-a="tab" data-v="settings">الإعدادات</a> ودوس "مزامنة العطور من Shopify".</div>`
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
+  // الترتيب: اللي بيتباع (مش مسودة/مخفي/مش على شوبيفاي) الأول، وجواه اللي عليه طلب أكتر،
+  // وبعده اللي مش متاح للبيع. اللي عنده صفر مبيعات بيتحسب صفر.
+  const sold30 = soldSince(30);
+  const onSale = (p) => !isOff(p) && !notForSale(p);
   const need = S.products.filter((p) => isCounted(p) && project(p).have <= lowAlert())
-    .sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
+    .sort((a, b) => (onSale(b) ? 1 : 0) - (onSale(a) ? 1 : 0)
+      || (sold30[b.id] || 0) - (sold30[a.id] || 0)
+      || project(a).have - project(b).have
+      || a.title.localeCompare(b.title));
   const uncounted = S.products.filter((p) => !isCounted(p));
   const nrow = (p) => {
     const h = project(p).have;

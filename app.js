@@ -69,7 +69,7 @@ function supaApi() {
     },
     async load() {
       const since = new Date(); since.setMonth(since.getMonth() - 13); since.setDate(1);
-      const [p, st, mo, o, lg, mb, pu, sh, hd] = await Promise.all([
+      const [p, st, mo, o, lg, mb, pu, sh, hd, cn] = await Promise.all([
         sb.from('products').select('*').order('title'),
         sb.from('settings').select('*'),
         sb.from('months').select('*'),
@@ -79,8 +79,10 @@ function supaApi() {
         sb.from('purchases').select('*').gte('at', since.toISOString()).order('at', { ascending: false }),
         sb.from('sheet_files').select('*').order('at', { ascending: false }).limit(15),
         sb.from('holdings').select('*').gt('qty', 0),
+        sb.from('stock_log').select('product_id').in('what', ['have', 'count']).limit(4000),
       ]);
-      return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh), holdings: hd.error ? [] : hd.data };
+      return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh), holdings: hd.error ? [] : hd.data,
+        counted: cn.error ? [] : [...new Set((cn.data || []).map((r) => r.product_id))] };
     },
     rpc: async (fn, args) => ok(await sb.rpc(fn, args)),
     async update(table, id, fields) { return ok(await sb.from(table).update(fields).eq('id', id).select().single()); },
@@ -235,7 +237,7 @@ function demoApi() {
       log(null, 'sheet', null, `رفع نسخة جديدة من شيت التسعير: ${file.name}${meta.changes ? ' · ' + meta.changes : ''}`);
     },
     async sheetUrl(f) { return f.path; },
-    load: () => wait({ products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })) }),
+    load: () => wait({ counted: D.products.filter((p) => p.have > 0).map((p) => p.id), products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })) }),
     async rpc(fn, a) {
       let r;
       if (fn === 'adjust_have') {
@@ -313,6 +315,7 @@ async function reload() {
   S.purchases = d.purchases || [];
   S.sheets = d.sheets || [];
   S.members = Object.fromEntries((d.members || []).map((m) => [m.email.toLowerCase(), m.name]));
+  S.counted = new Set(d.counted || []);
   S.hold = {};
   for (const h of d.holdings || []) (S.hold[h.product_id] ||= {})[h.holder] = h.qty;
   render();
@@ -577,11 +580,14 @@ function vHome() {
     ? `<div class="card low"><b>أول خطوة:</b> روح <a href="#" data-a="tab" data-v="settings">الإعدادات</a> ودوس "مزامنة العطور من Shopify".</div>`
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
   // كارت واحد للمخزون اللي محتاج تعبئة: 2 أو أقل، واللي خلص الأول
-  const need = S.products.filter((p) => project(p).have <= lowAlert())
+  const need = S.products.filter((p) => isCounted(p) && project(p).have <= lowAlert())
     .sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
+  const uncounted = S.products.filter((p) => !isCounted(p));
   const needCard = need.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
     <div class="list">${need.slice(0, 5).map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div>
-    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">شوف الكل (${need.length})</a></div>` : ''}</div>` : '';
+    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">شوف الكل (${need.length})</a></div>` : ''}
+    ${uncounted.length ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">${uncounted.length} عطر لسه محتاج تحط كميته</a></div>` : ''}</div>`
+    : uncounted.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">مفيش حاجة ناقصة</span></div><div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">${uncounted.length} عطر لسه محتاج تحط كميته</a></div></div>` : '';
   return `${setup}${needCard}
   <div class="metrics">
     <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف</small></div>
@@ -669,6 +675,8 @@ function qMatch(q, hay) {
 const origOf = (p) => (p && p.original && p.original.trim() && p.original.trim() !== (p.title || '').trim()) ? p.original.trim() : '';
 const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` : '';
 const optName = (p) => esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
+// عطر اتعدّ: يا إما له حركة مخزون في السجل، يا إما رقمه أكبر من صفر
+const isCounted = (p) => (S.counted?.has(p.id)) || project(p).have > 0;
 // لافتة الكمية: 0 نفدت · 1 آخر قزازة · 2 قرب يخلص
 function stockNote(p) {
   const h = project(p).have;
@@ -1655,7 +1663,7 @@ document.addEventListener('click', (e) => {
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;
-    case 'have': { const p = prod(id); if (+el.dataset.d < 0 && project(p).have <= 0) break; addPending({ t: 'have', id, d: +el.dataset.d }); break; }
+    case 'have': { S.counted?.add(id); const p = prod(id); if (+el.dataset.d < 0 && project(p).have <= 0) break; addPending({ t: 'have', id, d: +el.dataset.d }); break; }
     case 'review': openReview(); break;
     case 'pclear': ask('إلغاء كل التعديلات؟', `${opCount()} تعديل لسه ماتحفظش هيتشالوا.`, 'إلغاء الكل', () => { S.pending = []; render(); }, true); break;
     case 'pdrop': S.pending = S.pending.filter((x) => x.id !== id); S.rvIds = (S.rvIds || []).filter((x) => x !== id); render(); if (S.pending.length) openReview(); else closeModal(); break;
@@ -1695,6 +1703,7 @@ document.addEventListener('click', (e) => {
         if (!(n > 0)) { toast('اكتب رقم الأول'); return; }
         if (sign < 0 && n > hq) { toast(`${who(h)} عنده ${hq} بس`); return; }
         const d = sign * n;
+        S.counted?.add(id);
         closeModal();
         run(async () => {
           const g = p.oil_g ?? 15, useOil = d > 0 && set('oil_on_plus', 1) === 1 && (+p.oil_stock_g || 0) >= g * d;
@@ -1722,7 +1731,7 @@ document.addEventListener('click', (e) => {
         closeModal(); run(async () => { replaceProduct(await API.rpc('set_holding', { p_id: id, p_holder: e0, p_value: n })); await reload(); queuePush([id]); toast(`جرد ${who(e0)}: بقى ${n} ✓`); }); };
       break;
     }
-    case 'setcount': { const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
+    case 'setcount': { S.counted?.add(id); const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
     case 'oil': {
       const p = prod(id);
       openModal(`<h3>زيت ${esc(p.title)}</h3><p class="muted">عندك دلوقتي <b>${g1(p.oil_stock_g)} جم</b>، يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))} زجاجة.</p>

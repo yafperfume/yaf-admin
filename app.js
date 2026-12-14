@@ -577,7 +577,9 @@ function vHome() {
   const setup = S.products.length === 0
     ? `<div class="card low"><b>أول خطوة:</b> روح <a href="#" data-a="tab" data-v="settings">الإعدادات</a> ودوس "مزامنة العطور من Shopify".</div>`
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
-  return `${setup}
+  const urgent = S.products.filter((p) => project(p).have <= 1).sort((a, b) => project(a).have - project(b).have);
+  const urgentCard = urgent.length ? `<div class="card"><b>محتاج تعبئة:</b> ${urgent.map((p) => `${esc(p.title)} <span class="pill ${project(p).have <= 0 ? 'bad' : 'warn'}">${project(p).have <= 0 ? 'نفدت الكمية' : 'آخر قزازة'}</span>`).join(' · ')}</div>` : '';
+  return `${setup}${urgentCard}
   <div class="metrics">
     <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف${total && low.length ? ` · ${low.length} قرّب يخلص` : ''}</small></div>
     <div class="m"><p>اتباع الشهر ده</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
@@ -670,6 +672,14 @@ function qMatch(q, hay) {
 const origOf = (p) => (p && p.original && p.original.trim() && p.original.trim() !== (p.title || '').trim()) ? p.original.trim() : '';
 const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` : '';
 const optName = (p) => esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
+// لافتة الكمية: 0 نفدت · 1 آخر قزازة · 2 قرب يخلص
+function stockNote(p) {
+  const h = project(p).have;
+  if (h <= 0) return ' <span class="pill bad">نفدت الكمية</span>';
+  if (h === 1) return ' <span class="pill warn">آخر قزازة</span>';
+  if (h <= lowAlert()) return ' <span class="pill warn">قرب يخلص</span>';
+  return '';
+}
 function stockCard(p, sold) {
   const g = p.oil_g ?? 15, can = Math.floor((p.oil_stock_g || 0) / g);
   const cls = p.have === 0 ? 'out' : p.have <= lowAlert() ? 'low' : '';
@@ -680,7 +690,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}
+      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${stockNote(p)}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>

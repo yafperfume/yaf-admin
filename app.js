@@ -416,7 +416,7 @@ const softReload = () => { clearTimeout(reloadT); reloadT = setTimeout(() => rel
 const pending = new Set(); let pushT;
 function queuePush(ids) {
   // العطور اللي لسه مش على شوبيفاي مالهاش لازمة تتبعت
-  (ids || []).forEach((i) => { const p = prod(i); if (p && (p.shop_status === 'LOCAL' || isDraft(p))) return; pending.add(i); });
+  (ids || []).forEach((i) => { const p = prod(i); if (p && (p.shop_status === 'LOCAL' || notForSale(p))) return; pending.add(i); });
   if (!pending.size) return;
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
@@ -441,8 +441,11 @@ function setSync(s, msg = '') {
 const prod = (id) => S.products.find((p) => p.id === id);
 const isOff = (p) => p.hidden || p.shop_status === 'GONE' || /يختف/.test(p.plan_status || ''); // يختفي في الشيت = مخفي هنا كمان
 const visible = () => S.products.filter((p) => !isOff(p)); // ظاهر في الإدارة ومحسوب في المخزون (بيشمل المسودات)
-const isDraft = (p) => p.shop_status === 'DRAFT'; // مسودة على شوبيفاي: بضاعة موجودة على الرف بس مش معروضة للبيع
-const sellable = () => visible().filter((p) => !isDraft(p));
+const isDraft = (p) => p.shop_status === 'DRAFT'; // مسودة على شوبيفاي
+const isArchived = (p) => p.shop_status === 'ARCHIVED'; // مؤرشف على شوبيفاي
+// مسودة أو مؤرشف: بضاعة موجودة وبتتحسب في المخزون، بس مش معروضة للبيع
+const notForSale = (p) => isDraft(p) || isArchived(p);
+const sellable = () => visible().filter((p) => !notForSale(p));
 // «خرج بسعر التكلفة»: بيخصم من المخزون، بس مش بيعة ومش ربح
 const isCostOut = (o) => !!o && o.source === 'cost_out';
 const SOLD = (o) => OUT(o.status) && !isCostOut(o);
@@ -632,14 +635,14 @@ function vStock() {
   if (S.filter === 'out') list = list.filter((p) => p.have === 0);
   if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
-  if (S.filter === 'draft') list = list.filter((p) => isDraft(p));
+  if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
   if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
   const s30 = soldSince(30);
   list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
   return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
-    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('draft', 'مسودة')}${chip('hidden', 'مخفي')}</div></div>
+    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
 }
@@ -674,7 +677,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : ''}
+      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -1442,7 +1445,7 @@ const TESTER = /^(تستر|تيستر|تسترات|tester|testers)$/;
 const STOP = new Set(['من', 'في', 'و', 'كمان', 'تاني', 'بتاع', 'بتاعه', 'بتوع', 'و', 'يا', 'انا', 'احنا', 'الحمد', 'لله', 'كده', 'بس', 'خلاص', 'النهارده', 'امبارح', 'دول', 'ده', 'دي', 'منهم', 'منه', 'منها', 'كل', 'واحد', 'and', 'of']);
 function aliasTable() {
   const T = [];
-  for (const p of S.products.filter((x) => x.shop_status !== 'GONE' && !isDraft(x))) {
+  for (const p of S.products.filter((x) => x.shop_status !== 'GONE' && !notForSale(x))) {
     const names = [p.title, p.original, ...(AR_NAMES[p.title] || []), ...(AR_ORIG[p.title] || [])].filter(Boolean);
     for (const n of names) T.push({ id: p.id, key: arNorm(n).replace(/[^\p{L}\p{N}]/gu, ''), sk: skel(n), words: arNorm(n).split(/\s+/).length });
   }
@@ -1687,7 +1690,7 @@ document.addEventListener('click', (e) => {
     case 'expmonth': S.emonth = v; S.view = 'expenses'; render(); break;
     case 'sell': {
       const p = prod(id);
-      if (isDraft(p)) { toast('«' + p.title + '» مسودة على شوبيفاي، مش معروضة للبيع.'); break; }
+      if (notForSale(p)) { toast('«' + p.title + '» ' + (isDraft(p) ? 'مسودة' : 'مؤرشف') + ' على شوبيفاي، مش معروضة للبيع.'); break; }
       if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
       addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
     }

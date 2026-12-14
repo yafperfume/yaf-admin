@@ -84,6 +84,7 @@ function supaApi() {
     },
     rpc: async (fn, args) => ok(await sb.rpc(fn, args)),
     async update(table, id, fields) { return ok(await sb.from(table).update(fields).eq('id', id).select().single()); },
+    async addProducts(rows) { return ok(await sb.from('products').insert(rows).select()); },
     async saveSetting(key, value) { ok(await sb.from('settings').update({ value }).eq('key', key)); },
     async saveMonth(row) { ok(await sb.from('months').upsert(row)); },
     async shop(action, ids) {
@@ -270,6 +271,7 @@ function demoApi() {
       }
       return wait(r);
     },
+    async addProducts(rows) { rows.forEach((r) => { if (!P(r.id)) D.products.push({ ...r }); }); return wait(rows); },
     async update(t, id, f) {
       const p = P(id), parts = [];
       if ('oil_g' in f && f.oil_g !== p.oil_g) parts.push(`جرامات الزيت في الزجاجة ${p.oil_g ?? '—'} ← ${f.oil_g ?? '—'}`);
@@ -413,7 +415,8 @@ const softReload = () => { clearTimeout(reloadT); reloadT = setTimeout(() => rel
 // Shopify push queue
 const pending = new Set(); let pushT;
 function queuePush(ids) {
-  (ids || []).forEach((i) => pending.add(i));
+  // العطور اللي لسه مش على شوبيفاي مالهاش لازمة تتبعت
+  (ids || []).forEach((i) => { const p = prod(i); if (p && p.shop_status === 'LOCAL') return; pending.add(i); });
   if (!pending.size) return;
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
@@ -665,7 +668,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}
+      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -720,6 +723,8 @@ function vOrders() {
   <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
   ${list.length ? list.map(orderCard).join('') : '<div class="empty">مفيش أوردرات هنا. أوردرات الموقع بتنزل لوحدها، والباقي سجّله بـ "+ أوردر من برّه".</div>'}`;
 }
+// «إيد بإيد» = تسليم فوري، فالحالة تروح «استلم» على طول (زي البيع السريع)
+const handStatus = (source, current, wasHand) => (source === 'hand' ? 'delivered' : wasHand ? 'sent' : current);
 function orderForm() {
   const opts = visible().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><select data-i="p"><option value="">العطر…</option>${opts}</select>
@@ -891,7 +896,10 @@ function calcExp() {
 }
 
 // ---------- رفع شيت التسعير ----------
-const nrm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const nrm = (s) => String(s || '').toLowerCase()
+  .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[\u064B-\u0652\u0640]/g, '')
+  .replace(/[^a-z0-9\u0621-\u064A]/g, '');
 function lev(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
@@ -922,13 +930,16 @@ function readPlan(wb) {
   const H = R[hi].map((c) => String(c ?? '').trim());
   const col = (re) => H.findIndex((h) => re.test(h));
   const cN = col(/^العطر$/), cP = col(/سعر جرام الزيت/), cG = col(/جرامات الزيت/), cS = col(/^الحالة$/), cB = col(/الأكثر مبيع/), cY = col(/اسم البراند/);
-  let cQ = col(/تكلفة التصنيع/); if (cQ < 0) cQ = 16; // عمود Q
+  let cQ = col(/تكلفة التصنيع|^التكلفة|تكلفة الزجاجة/); let qFallback = false;
+  if (cQ < 0) { cQ = 16; qFallback = true; } // مفيش عنوان واضح للعمود: نقرا عمود Q زي الأول
   const list = [];
   for (let i = hi + 1; i < R.length; i++) {
     const r = R[i]; if (!r) continue;
     const name = r[cN];
     const hasOil = typeof r[cP] === 'number' && typeof r[cG] === 'number', hasQ = typeof r[cQ] === 'number';
-    if (!name || (!hasOil && !hasQ)) { if (!name && list.length) break; continue; }
+    // صف فاضي أو صف إجماليات: نتخطاه ونكمّل، مش نوقف قراية الشيت
+    if (!name || typeof name === 'number' || /^(إجمالي|اجمالي|المجموع|مجموع|total)/i.test(String(name).trim())) continue;
+    if (!hasOil && !hasQ) continue;
     const s = String(name).trim();
     let orig = s, yaf = cY >= 0 && r[cY] ? String(r[cY]).trim() : '';
     const m = s.match(/^(.*?)\s*\(([^)]*)\)?\s*$/);
@@ -953,10 +964,22 @@ function readPlan(wb) {
   const fx = sum([/قسط القرض/, /اشتراك Claude/i, /الديزاينر/, /الدومين/, /^Shopify/].map((re) => lab(A, re))) ?? lab(A, /إجمالي مصاريف الشهر/);
   if (fx != null) put('fixed_default', Math.round(fx));
   put('tester_parts', sum([/قزازة التستر/, /استيكر التستر/, /تعبئة.*التستر/].map((re) => lab(T, re))));
-  return { list, settings: st };
+  return { list, settings: st, qFallback };
+}
+// عطر جديد جاي من الشيت: صف في products بكمية صفر ومعلّم LOCAL (لسه مش على شوبيفاي)
+function localProduct(x) {
+  const stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  return {
+    id: 'local-' + stamp, handle: 'local-' + stamp,
+    title: x.yaf, original: x.original || null,
+    oil_price: x.oil_price ?? null, oil_g: x.oil_g ?? null,
+    cost_manual: x.cost_manual ?? null,
+    plan_status: x.plan_status || null, best_seller: !!x.best_seller,
+    bottle_price: 0, tester_price: 0, have: 0, oil_stock_g: 0,
+    shop_status: 'LOCAL', tracked: false, hidden: false,
+  };
 }
 async function planDiff(plan) {
-  const recipes = await API.recipes();
   const prods = S.products.filter((p) => p.shop_status !== 'GONE');
   const used = new Set(), match = new Map();
   for (const p of prods) {           // 1) بالاسم الأصلي
@@ -982,18 +1005,17 @@ async function planDiff(plan) {
     if (!p.original && x.original) { ch.original = x.original; txt.push(`الأصلي: ${x.original}`); }
     if (txt.length) { upd.push({ id, ...ch }); lines.push({ t: p.title, d: txt.join(' · ') }); }
   }
-  // عطور في الشيت مش على Shopify: تتحفظ في قايمة الشيت عشان تتربط لوحدها لما تتضاف
-  const usedKeys = new Set([...match.values()].map((i) => nrm(plan.list[i].yaf)));
-  const rec = [], fresh = [], dup = [];
+  // عطر في الشيت ومش على Shopify: بيتضاف للمخزون على طول بكمية صفر، ومعلّم إنه لسه مش مربوط
+  const usedKeys = new Set([...match.values()].map((i) => nrm(plan.list[i].yaf)).filter(Boolean));
+  const add = [], rec = [], fresh = [], dup = [];
   plan.list.forEach((x, i) => {
     if (used.has(i)) return;
     const key = nrm(x.yaf);
-    if (usedKeys.has(key)) { dup.push(x.sheet); return; }
-    const old = recipes.find((r) => r.key === key);
-    const nn = (v) => (v == null ? null : +v);
-    if (!old || nn(old.oil_price) !== x.oil_price || nn(old.oil_g) !== x.oil_g || (old.plan_status || null) !== x.plan_status || !!old.best_seller !== x.best_seller || old.original !== x.original || (old.cost_manual == null ? null : +old.cost_manual) !== x.cost_manual) {
-      rec.push({ yaf_name: x.yaf, original: x.original, oil_price: x.oil_price, oil_g: x.oil_g, plan_status: x.plan_status, best_seller: x.best_seller, cost_manual: x.cost_manual });
-    }
+    if (key && usedKeys.has(key)) { dup.push(x.sheet); return; }
+    if (key) usedKeys.add(key);
+    add.push(localProduct(x));
+    // لو إضافة العطر على products فشلت (صلاحيات قاعدة البيانات)، بيرجع يتخزن في recipes زي الأول
+    rec.push({ yaf_name: x.yaf, original: x.original, oil_price: x.oil_price, oil_g: x.oil_g, plan_status: x.plan_status, best_seller: x.best_seller, cost_manual: x.cost_manual });
     fresh.push(x.sheet);
   });
   const sets = {}, setLines = [];
@@ -1005,7 +1027,7 @@ async function planDiff(plan) {
     }
   }
   const missing = prods.filter((p) => !match.has(p.id)).map((p) => p.title);
-  return { upd, lines, rec, fresh, dup, sets, setLines, missing, total: plan.list.length };
+  return { upd, lines, add, rec, fresh, dup, sets, setLines, missing, total: plan.list.length, qFallback: !!plan.qFallback };
 }
 async function importSheet(file) {
   try {
@@ -1018,16 +1040,17 @@ async function importSheet(file) {
     const modified = wb.Props?.ModifiedDate ? new Date(wb.Props.ModifiedDate) : null;
     const L = (S.sheets || [])[0];
     const stale = modified && L && modified < new Date(L.at);
-    const summary = [d.lines.length && `${d.lines.length} عطر`, d.setLines.length && `${d.setLines.length} إعداد`, d.rec.length && `${d.rec.length} عطر جديد`].filter(Boolean).join('، ') || 'من غير تغيير في الأرقام';
+    const summary = [d.lines.length && `${d.lines.length} عطر`, d.setLines.length && `${d.setLines.length} إعداد`, d.add.length && `${d.add.length} عطر جديد`].filter(Boolean).join('، ') || 'من غير تغيير في الأرقام';
     const li = (a) => a.map((x) => `<li>${typeof x === 'string' ? `<bdi>${esc(x)}</bdi>` : `<b><bdi>${esc(x.t)}</bdi></b>: ${bidi(esc(x.d))}`}</li>`).join('');
-    const nothing = !d.upd.length && !d.rec.length && !Object.keys(d.sets).length;
+    const nothing = !d.upd.length && !d.add.length && !Object.keys(d.sets).length;
     openModal(`<h3>شيت التسعير: <bdi>${esc(file.name)}</bdi></h3>
       ${stale ? `<div class="card out" style="font-size:14px"><b>خلي بالك:</b> الملف ده آخر تعديل فيه كان ${esc(dayLabel(modified))} ${tfmt.format(modified)}، قبل آخر نسخة اترفعت على الموقع (رفعها <b>${esc(who(L.by_email))}</b> ${esc(dayLabel(L.at))} ${tfmt.format(new Date(L.at))}). لو ده مش قصدك، الغي ونزّل آخر نسخة الأول.</div>` : ''}
       <p class="muted" style="margin-top:0">اتقرا ${d.total} عطر من الشيت. ده اللي هيتغيّر بس:</p>
       <div class="imp">
       ${d.lines.length ? `<b>عطور هتتحدّث (${d.lines.length})</b><ul>${li(d.lines)}</ul>` : ''}
       ${d.setLines.length ? `<b>الأرقام العامة (${d.setLines.length})</b><ul>${li(d.setLines)}</ul>` : ''}
-      ${d.rec.length ? `<b>عطور في الشيت ومش على Shopify (${d.rec.length})</b><p class="muted">هتتحفظ، ولما تضيفها على Shopify وتعمل مزامنة هتتربط لوحدها.</p><ul>${li(d.rec.map((r) => r.yaf_name + ' · ' + r.oil_price + ' × ' + r.oil_g))}</ul>` : ''}
+      ${d.add.length ? `<b>عطور جديدة هتتضاف للمخزون (${d.add.length})</b><p class="muted">هتنزل في تاب المخزون بكمية صفر ومعلّمة «لسه مش على شوبيفاي»، وتحدّد الكمية بعدها. ولما تضيفها على Shopify وتعمل مزامنة هتتربط لوحدها.</p><ul>${li(d.add.map((r) => r.title + ' · ' + (r.oil_price != null ? r.oil_price + ' × ' + r.oil_g : 'تكلفة مكتوبة بإيد: ' + (r.cost_manual ?? '—'))))}</ul>` : ''}
+      ${d.qFallback ? '<p class="err">مالقيتش عمود «تكلفة التصنيع» في الشيت، فقريت عمود Q زي الأول. راجع أسماء الأعمدة لو ده مش قصدك.</p>' : ''}
       ${d.missing.length ? `<details><summary>عطور على Shopify ومش لاقيها في الشيت (${d.missing.length})</summary><p class="muted">مش هيتغيّر فيها حاجة. لو موجودة في الشيت باسم تاني، اكتب اسمها في عمود "اسم البراند".</p><ul>${li(d.missing)}</ul></details>` : ''}
       ${d.dup.length ? `<details><summary>اتسابوا عشان الاسم متكرر (${d.dup.length})</summary><ul>${li(d.dup)}</ul></details>` : ''}
       </div>
@@ -1036,11 +1059,21 @@ async function importSheet(file) {
       <div class="row"><span class="grow"></span><button class="btn" data-a="close">إلغاء</button><button class="btn primary" id="impOk">${nothing ? 'احفظها كآخر نسخة' : 'طبّق واحفظها كآخر نسخة'}</button></div>`);
     $('#impOk').onclick = () => run(async () => {
       $('#impOk').disabled = true;
+      let added = 0, addErr = null;
+      if (d.add.length) {
+        try { await API.addProducts(d.add); added = d.add.length; }
+        catch (e) { addErr = e.message; }
+      }
+      const rec = addErr ? d.rec : []; // لو الإضافة فشلت، العطور الجديدة تتحفظ في قايمة الشيت زي الأول
       let r = null;
-      if (!nothing) r = await API.rpc('import_sheet', { p: { file: file.name, products: d.upd, recipes: d.rec, settings: d.sets } });
+      if (!nothing || rec.length) r = await API.rpc('import_sheet', { p: { file: file.name, products: d.upd, recipes: rec, settings: d.sets } });
       await API.saveSheet(file, { modified: modified ? modified.toISOString() : null, changes: summary });
       closeModal(); await reload();
-      toast(r ? `اتطبّق: ${r.products} عطر، و${r.settings} إعداد${r.recipes ? `، و${r.recipes} عطر جديد في قايمة الشيت` : ''}. والملف اتحفظ كآخر نسخة.` : 'الملف اتحفظ كآخر نسخة');
+      const parts = [];
+      if (r) { parts.push(`${r.products} عطر اتحدّث`); if (r.settings) parts.push(`${r.settings} إعداد`); }
+      if (added) parts.push(`${added} عطر جديد نزل المخزون`);
+      if (addErr) parts.push(`مقدرتش أضيف ${d.add.length} عطر على المخزون (${addErr})، فاتحفظوا في قايمة الشيت زي الأول`);
+      toast(parts.length ? parts.join('، ') + '. والملف اتحفظ كآخر نسخة.' : 'الملف اتحفظ كآخر نسخة.');
     });
   } catch (e) { toast('مشكلة في الشيت: ' + e.message); }
 }
@@ -1674,6 +1707,11 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.form?.id === 'oform' && t.name === 'source') {
+    const f = t.form, sel = f.elements.status, was = f.dataset.wasHand === '1';
+    if (sel) sel.value = handStatus(t.value, sel.value, was);
+    f.dataset.wasHand = t.value === 'hand' ? '1' : '';
+  }
   if (t.dataset.hitem && t.value) { run(async () => { await API.rpc('set_item_holder', { p_item: +t.dataset.hitem, p_holder: t.value }); await reload(); toast(`اتسجل إنها من عند ${who(t.value)} ✓`); }); return; }
   if (t.id === 'omonth') { S.omonth = t.value; render(); }
   if (t.id === 'emonth') { S.emonth = t.value; render(); }

@@ -580,7 +580,8 @@ function vHome() {
   const need = S.products.filter((p) => project(p).have <= lowAlert())
     .sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
   const needCard = need.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
-    <div class="list">${need.map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div></div>` : '';
+    <div class="list">${need.slice(0, 5).map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div>
+    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">شوف الكل (${need.length})</a></div>` : ''}</div>` : '';
   return `${setup}${needCard}
   <div class="metrics">
     <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف</small></div>

@@ -600,7 +600,7 @@ function vHome() {
   const uncounted = S.products.filter((p) => !isCounted(p));
   const nrow = (p) => {
     const h = project(p).have;
-    return `<div class="nrow"><span class="n-info"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><span class="n-num${h <= 0 ? ' zero' : ''}">${h}</span><button class="btn sm n-btn" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`;
+    return `<div class="nrow"><span class="n-info"><span class="n-wrap"><span class="p-name">${esc(p.title)}</span>${ogDash(p)}${nameTag(p)}</span></span><span class="n-num${h <= 0 ? ' zero' : ''}">${h}</span><button class="btn sm n-btn" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`;
   };
   const needCard = need.length
     ? `<div class="card need"><div class="row nhead"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
@@ -719,6 +719,8 @@ function qMatch(q, hay) {
 }
 const origOf = (p) => (p && p.original && p.original.trim() && p.original.trim() !== (p.title || '').trim()) ? p.original.trim() : '';
 const og = (p) => origOf(p) ? ` <span class="orig">(${esc(origOf(p))})</span>` : '';
+// في كارت التعبئة: «الاسم — مستوحى من الأصل» (وبدون شرطة لو مفيش أصل)
+const ogDash = (p) => origOf(p) ? `<span class="n-orig">— مستوحى من ${esc(origOf(p))}</span>` : '';
 const optName = (p) => esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
 // عطر اتعدّ: يا إما له حركة مخزون في السجل، يا إما رقمه أكبر من صفر
 const isCounted = (p) => (S.counted?.has(p.id)) || project(p).have > 0;

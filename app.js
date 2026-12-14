@@ -710,14 +710,14 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
 
 // ---------- الأوردرات ----------
 function orderCard(o) {
-  const items = o.items.map((i) => `${esc(i.title || prod(i.product_id)?.title || '؟')}${og(prod(i.product_id))}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`).join('، ');
+  const items = o.items.map((i) => { const p = prod(i.product_id); return `${esc(i.title || p?.title || '؟')}${og(p)}${nameTag(p)}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`; }).join('، ');
   const ps = pStatus(o.id);
   const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}</span></div>
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
-    ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
+    ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row"><span class="muted grow">${esc([o.customer, o.city].filter(Boolean).join(' · '))}</span><b>${money(o.total)}</b></div>
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
@@ -743,20 +743,31 @@ function pkLabel(p) {
   const base = esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
   if (isDraft(p)) return base + ' <span class="pk-tag">(مسودة - مش للبيع)</span>';
   if (isArchived(p)) return base + ' <span class="pk-tag">(مؤرشف - مش للبيع)</span>';
+  if (p.shop_status === 'GONE') return base + ' <span class="pk-tag">(اتشال من شوبيفاي)</span>';
+  if (isOff(p)) return base + ' <span class="pk-tag">(مخفي من القايمة)</span>';
   return base;
+}
+// لافتة حالة العطر جنب اسمه في أي سطر بيع مسجل
+function nameTag(p) {
+  if (!p) return '';
+  if (isDraft(p)) return ' <span class="pill">مسودة · مش للبيع</span>';
+  if (isArchived(p)) return ' <span class="pill">مؤرشف · مش للبيع</span>';
+  if (p.shop_status === 'GONE') return ' <span class="pill">اتشال من شوبيفاي</span>';
+  if (isOff(p)) return ' <span class="pill">مخفي من القايمة</span>';
+  return '';
 }
 function pkFilter(row, term) {
   const list = row.querySelector('.pk-list'), sel = row.querySelector('[data-i=p]');
   const t = String(term || '').trim().toLowerCase();
   if (!t) { sel.value = ''; list.hidden = true; list.innerHTML = ''; return; }
-  const hits = visible().filter((p) => qMatch(t, p.title + ' ' + (p.original || '') + ' ' + (p.handle || ''))).slice(0, 30);
+  const hits = S.products.filter((p) => qMatch(t, p.title + ' ' + (p.original || '') + ' ' + (p.handle || ''))).slice(0, 30);
   list.innerHTML = hits.length
     ? hits.map((p) => `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)}${p.have ? ` <span class="pk-have">· عندنا ${p.have}</span>` : ''}</button>`).join('')
     : '<div class="pk-empty">مفيش عطر بالاسم ده</div>';
   list.hidden = false;
 }
 function orderForm() {
-  const opts = visible().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
+  const opts = S.products.map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
@@ -826,7 +837,7 @@ function vReport() {
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
     <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
-    <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. ${esc(r.p.title)}${og(r.p)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
+    <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. ${esc(r.p.title)}${og(r.p)}${nameTag(r.p)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
     <div class="card"><b>مابيتباعش الشهر ده</b> <span class="muted">(${none.length})</span><p class="muted" style="margin:6px 0 0">${none.map((p) => esc(p.title) + og(p) + (p.have ? ` (${p.have})` : '')).join('، ') || 'كله اتباع منه'}</p></div>
   </div>`;
 }
@@ -1792,9 +1803,11 @@ document.addEventListener('submit', (e) => {
     items.push({ product_id: pid, kind: r.querySelector('[data-i=k]').value, qty: +r.querySelector('[data-i=q]').value || 1, unit_price: +r.querySelector('[data-i=u]').value || 0 });
   });
   if (!items.length) { $('#oerr').textContent = 'اختار عطر واحد على الأقل'; return; }
+  // المسودة والمؤرشف بس هما «مش للبيع». المخفي (يختفي) لافتة بس — بيتباع عادي.
   const off = items.map((i) => prod(i.product_id)).find((x) => x && notForSale(x));
   if (off && (!f.elements.source || f.elements.source.value !== 'cost_out')) {
-    $('#oerr').textContent = `«${off.title}» ${isDraft(off) ? 'مسودة' : 'مؤرشف'} على شوبيفاي، مش معروضة للبيع. لو الحركة «خرج بسعر التكلفة» اختارها من «جه منين».`;
+    const why = isDraft(off) ? 'مسودة على شوبيفاي' : 'مؤرشف على شوبيفاي';
+    $('#oerr').textContent = `«${off.title}» ${why}، فمش معروضة للبيع. لو الحركة «خرج بسعر التكلفة» اختارها من «جه منين».`;
     return;
   }
   const short = items.find((i) => i.kind === 'bottle' && prod(i.product_id).have < i.qty);

@@ -260,10 +260,11 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .need .nfoot{border-top:1px solid var(--bd);margin-top:4px;padding-top:6px;font-size:13px}
 .nrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd);min-width:0}
 .nrow:last-child{border-bottom:0}
-.n-info{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px;overflow:hidden}
-.n-info .p-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
-.n-info .orig,.n-info .pill{white-space:nowrap;flex:none;font-size:11px}
-@media(max-width:559px){.n-info .orig{display:none}}
+.n-info{flex:1;min-width:0}
+.n-wrap{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0}
+.n-wrap .p-name{font-size:14px;overflow-wrap:anywhere}
+.n-wrap .n-orig{font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.n-wrap .pill{white-space:nowrap;flex:none;font-size:11px}
 .n-num{flex:none;min-width:22px;text-align:center;font-weight:700;color:var(--wine)}
 .n-num.zero{color:var(--bad)}
 .n-btn{flex:none;padding:5px 9px;font-size:12px;white-space:nowrap}

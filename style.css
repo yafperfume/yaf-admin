@@ -158,6 +158,9 @@ td input{width:86px;padding:4px 6px;text-align:left;direction:ltr}
 .pk-tag{color:var(--bad);font-size:12px;font-weight:600}
 .pk-have{color:var(--mut);font-size:12px}
 .pk-empty{padding:9px 10px;color:var(--mut);font-size:13px}
+.nrow{padding:6px 0;border-bottom:1px solid var(--bd)}
+.nrow:last-child{border-bottom:0}
+.nrow .pill{margin-inline-start:6px}
 .pk-avail{margin-top:4px;font-size:12px;color:var(--mut)}
 .pk-avail.out{color:var(--bad);font-weight:600}
 /* الموبايل: كل حاجة في سطر لوحدها — العطر، وبعده النوع والعدد والشيل، والسعر تحتهم */

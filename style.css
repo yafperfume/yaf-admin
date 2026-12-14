@@ -149,6 +149,15 @@ td input{width:86px;padding:4px 6px;text-align:left;direction:ltr}
 .item-row{display:grid;grid-template-columns:1fr 64px 1fr 32px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--bd)}
 .item-row [data-i=p]{grid-column:1/-1}
 .item-row button{border:0;background:none;color:var(--bad);font-size:20px;cursor:pointer}
+.pk{position:relative;grid-column:1/-1}
+.pk-sel{display:none}
+.pk input[data-i=pq]{width:100%}
+.pk-list{position:absolute;z-index:5;inset-inline:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--bd);border-radius:12px;max-height:220px;overflow:auto;box-shadow:0 10px 24px rgba(0,0,0,.14)}
+.item-row .pk-item{display:block;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--bd);padding:9px 10px;font:inherit;font-size:14px;color:var(--tx);cursor:pointer}
+.item-row .pk-item:last-child{border-bottom:0}
+.pk-tag{color:var(--bad);font-size:12px;font-weight:600}
+.pk-have{color:var(--mut);font-size:12px}
+.pk-empty{padding:9px 10px;color:var(--mut);font-size:13px}
 .vers{list-style:none;padding:0;margin:6px 0 0;font-size:14px}.vers li{padding:4px 0;border-bottom:1px solid var(--bd)}
 .imp ul{margin:4px 0 12px;padding-inline-start:18px;font-size:14px}
 .imp li{margin:3px 0}

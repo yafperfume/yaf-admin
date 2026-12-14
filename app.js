@@ -571,28 +571,24 @@ const badge = (p) => {
 function vHome() {
   const k = mKey(new Date()), m = monthStats(k);
   const pend = S.orders.filter((o) => o.status === 'sent');
-  const low = visible().filter((p) => p.have <= lowAlert()).sort((a, b) => a.have - b.have);
   const total = visible().reduce((a, p) => a + p.have, 0);
   const plan = weekPlan().slice(0, 6);
   const setup = S.products.length === 0
     ? `<div class="card low"><b>أول خطوة:</b> روح <a href="#" data-a="tab" data-v="settings">الإعدادات</a> ودوس "مزامنة العطور من Shopify".</div>`
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
-  const urgent = S.products.filter((p) => project(p).have <= 1).sort((a, b) => project(a).have - project(b).have);
-  const urgentCard = urgent.length ? `<div class="card"><b>محتاج تعبئة:</b> ${urgent.map((p) => `${esc(p.title)} <span class="pill ${project(p).have <= 0 ? 'bad' : 'warn'}">${project(p).have <= 0 ? 'نفدت الكمية' : 'آخر قزازة'}</span>`).join(' · ')}</div>` : '';
-  return `${setup}${urgentCard}
+  // كارت واحد للمخزون اللي محتاج تعبئة: 2 أو أقل، واللي خلص الأول
+  const need = S.products.filter((p) => project(p).have <= lowAlert())
+    .sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
+  const needCard = need.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
+    <div class="list">${need.map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div></div>` : '';
+  return `${setup}${needCard}
   <div class="metrics">
-    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف${total && low.length ? ` · ${low.length} قرّب يخلص` : ''}</small></div>
+    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف</small></div>
     <div class="m"><p>اتباع الشهر ده</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
     <div class="m ${m.net < 0 ? 'bad' : ''}"><p>صافي الربح</p><b>${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
     <div class="m"><p>مستني استلام</p><b>${pend.length}</b><small>${money(pend.reduce((a, o) => a + (+o.total || 0), 0))}</small></div>
   </div>
   <div class="two">
-    <div><h2>قرّب يخلص <small>${lowAlert()} أو أقل</small></h2>
-      ${total === 0 ? '<div class="empty">لسه مفيش أعداد</div>' : low.length ? `<div class="list">${low.slice(0, 8).map((p) => `
-        <div class="card ${p.have ? 'low' : 'out'} row"><div class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)} ${badge(p)}
-        <div class="p-sub">الزيت ${g1(p.oil_stock_g)} جم · يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))}</div></div>
-        <button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`).join('')}</div>` : '<div class="empty">كله تمام</div>'}
-    </div>
     <div><h2>نعمل إيه الأسبوع ده</h2>${planBox(plan)}</div>
   </div>
   <h2>آخر التعديلات <small>مين عمل إيه</small></h2>

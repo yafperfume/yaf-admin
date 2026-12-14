@@ -591,35 +591,50 @@ function vHome() {
   const k = mKey(new Date()), m = monthStats(k);
   const pend = S.orders.filter((o) => o.status === 'sent');
   const total = visible().reduce((a, p) => a + p.have, 0);
-  const plan = weekPlan().slice(0, 6);
+  const plan = weekPlan();
   const setup = S.products.length === 0
     ? `<div class="card low"><b>أول خطوة:</b> روح <a href="#" data-a="tab" data-v="settings">الإعدادات</a> ودوس "مزامنة العطور من Shopify".</div>`
     : total === 0 ? `<div class="card low"><b>اكتب الأعداد الحقيقية:</b> من <a href="#" data-a="tab" data-v="stock">المخزون</a> دوس على الرقم واكتب اللي على الرف.</div>` : '';
-  // كارت واحد للمخزون اللي محتاج تعبئة: 2 أو أقل، واللي خلص الأول
   const need = S.products.filter((p) => isCounted(p) && project(p).have <= lowAlert())
     .sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
   const uncounted = S.products.filter((p) => !isCounted(p));
-  const needCard = need.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
-    <div class="list">${need.slice(0, 5).map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div>
-    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="need">شوف الكل (${need.length})</a></div>` : ''}
-    ${uncounted.length ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} عطر لسه محتاج تحط كميته</a></div>` : ''}</div>`
-    : uncounted.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">مفيش حاجة ناقصة</span></div><div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} عطر لسه محتاج تحط كميته</a></div></div>` : '';
-  return `${setup}${needCard}
-  <div class="metrics">
-    <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف</small></div>
-    <div class="m"><p>اتباع الشهر ده</p><b>${fmt(m.pieces)} قطعة</b><small>${money(m.revenue - m.discount)}</small></div>
-    <div class="m ${m.net < 0 ? 'bad' : ''}"><p>صافي الربح</p><b>${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
-    <div class="m"><p>مستني استلام</p><b>${pend.length}</b><small>${money(pend.reduce((a, o) => a + (+o.total || 0), 0))}</small></div>
-  </div>
-  <div class="two">
-    <div><h2>نعمل إيه الأسبوع ده</h2>${planBox(plan)}</div>
-  </div>
-  <h2>آخر التعديلات <small>مين عمل إيه</small></h2>
-  <div class="card log"><p class="today">${todaySummary()}</p><ul>${logList('', 10)}</ul>
-    <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn sm" data-a="logall">كل التعديلات</button></div></div>
-  <h2>آخر الأوردرات</h2>
-  ${S.orders.length ? S.orders.slice(0, 5).map(orderCard).join('') : '<div class="empty">لسه مفيش أوردرات</div>'}`;
+  const nrow = (p) => {
+    const h = project(p).have;
+    return `<div class="nrow"><span class="n-info"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><span class="n-num${h <= 0 ? ' zero' : ''}">${h}</span><button class="btn sm n-btn" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`;
+  };
+  const needCard = need.length
+    ? `<div class="card need"><div class="row nhead"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
+    <div class="list">${need.slice(0, 5).map(nrow).join('')}</div>
+    <div class="row nfoot">${need.length > 5 ? `<a href="#" class="muted" data-a="tab" data-v="stock" data-f="need">شوف الكل (${need.length})</a>` : '<span></span>'}<span class="grow"></span>${uncounted.length ? `<a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} عطر لسه محتاج تحط كميته</a>` : ''}</div></div>`
+    : uncounted.length
+      ? `<div class="card need"><div class="row nhead"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">مفيش ناقص</span></div>
+    <div class="row nfoot"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} لسه محتاج تحط كميته</a></div></div>`
+      : '';
+  const hold = holderTotals().replace(/<br>$/, '');
+  // شريط الأرقام: ٣ أرقام بس (المخزون له كارته تحت)
+  const stats = `<div class="card stats">
+    <div class="stat"><span>اتباع الشهر</span><b>${fmt(m.pieces)}</b><small>${money(m.revenue - m.discount)}</small></div>
+    <div class="stat"><span>صافي الربح</span><b class="${m.net < 0 ? 'neg' : ''}">${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
+    <div class="stat"><span>مستني استلام</span><b>${pend.length || '٠'}</b><small>${pend.length ? money(pend.reduce((a, o) => a + (+o.total || 0), 0)) : 'مفيش'}</small></div>
+  </div>`;
+  // كارت المخزون: إجمالي الزجاجات + عند مين + قيمتهم لو اتباعوا (سطرين بالكتير)
+  const shelf = `<div class="card shelf2">
+    <div class="sh-top"><span class="sh-lbl">على الرف</span><b class="sh-num">${fmt(total)} زجاجة</b><span class="grow"></span><span class="sh-val">≈ ${money(shelfValue())}</span></div>
+    ${hold ? `<div class="sh-hold">${hold}</div>` : ''}
+  </div>`;
+  const s7 = sumVals(soldSince(7)), made = filledSince(7);
+  const top = plan[0];
+  const week = `<div class="card week"><div class="row"><b>الأسبوع ده</b><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">التفاصيل</a></div>
+    <p class="week-line">عبّيتوا <b>${made}</b> زجاجة، واتباع <b>${s7}</b>${top ? '' : ' — لسه مفيش بيع نحسب عليه'}.</p>
+    ${top ? `<p class="week-line">أهم حاجة: <b>${esc(top.p.title)}</b>${og(top.p)} — اعمل <b>${top.make}</b>.</p>` : ''}</div>`;
+  const logCard = `<div class="card log compact"><div class="row"><b>آخر التعديلات</b><span class="grow"></span><button class="btn sm" data-a="logall">الكل</button></div>
+    <ul>${logList('', 3)}</ul></div>`;
+  const orders = S.orders.length
+    ? `<h2>آخر الأوردرات</h2><div class="ogrid">${S.orders.slice(0, 4).map(orderCard).join('')}</div>`
+    : '';
+  return `${setup}${shelf}${needCard}${stats}${week}${orders}${logCard}`;
 }
+
 function holderTotals() {
   const t = {}, vis = new Set(visible().map((p) => p.id));
   for (const [id, hs] of Object.entries(S.hold || {})) if (vis.has(id)) for (const [e, q] of Object.entries(hs)) t[e] = (t[e] || 0) + q;

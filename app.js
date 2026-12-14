@@ -738,9 +738,26 @@ function vOrders() {
 // «إيد بإيد» و«خرج بسعر التكلفة» = مفيش شحن، فالحالة تروح «استلم» على طول (زي البيع السريع)
 const INSTANT = new Set(['hand', 'cost_out']);
 const handStatus = (source, current, wasInstant) => (INSTANT.has(source) ? 'delivered' : wasInstant ? 'sent' : current);
+// اختيار العطر بالكتابة: بيدوّر عربي وإنجليزي، وبيوري اللي مش للبيع بلافتة
+function pkLabel(p) {
+  const base = esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
+  if (isDraft(p)) return base + ' <span class="pk-tag">(مسودة - مش للبيع)</span>';
+  if (isArchived(p)) return base + ' <span class="pk-tag">(مؤرشف - مش للبيع)</span>';
+  return base;
+}
+function pkFilter(row, term) {
+  const list = row.querySelector('.pk-list'), sel = row.querySelector('[data-i=p]');
+  const t = String(term || '').trim().toLowerCase();
+  if (!t) { sel.value = ''; list.hidden = true; list.innerHTML = ''; return; }
+  const hits = visible().filter((p) => qMatch(t, p.title + ' ' + (p.original || '') + ' ' + (p.handle || ''))).slice(0, 30);
+  list.innerHTML = hits.length
+    ? hits.map((p) => `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)}${p.have ? ` <span class="pk-have">· عندنا ${p.have}</span>` : ''}</button>`).join('')
+    : '<div class="pk-empty">مفيش عطر بالاسم ده</div>';
+  list.hidden = false;
+}
 function orderForm() {
-  const opts = sellable().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
-  const row = `<div class="item-row"><select data-i="p"><option value="">العطر…</option>${opts}</select>
+  const opts = visible().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
+  const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
@@ -1594,11 +1611,20 @@ document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-tab]');
   if (tab) { S.view = tab.dataset.tab; render(); scrollTo(0, 0); return; }
   if (e.target.id === 'modal') { closeModal(); return; }
+  if (!e.target.closest('.pk')) document.querySelectorAll('.pk-list').forEach((l) => { l.hidden = true; });
   const el = e.target.closest('[data-a]'); if (!el) return;
   const a = el.dataset.a, id = el.dataset.id, v = el.dataset.v;
   if (el.tagName === 'A') e.preventDefault();
   switch (a) {
     case 'tab': S.view = v; render(); break;
+    case 'pkpick': {
+      const row = el.closest('.item-row'), p = prod(id);
+      row.querySelector('[data-i=p]').value = id;
+      row.querySelector('[data-i=pq]').value = p ? p.title + (origOf(p) ? ' — ' + origOf(p) : '') : '';
+      row.querySelector('.pk-list').hidden = true;
+      const u = row.querySelector('[data-i=u]'); delete u.dataset.touched;
+      calcForm(); break;
+    }
     case 'hardrefresh': hardRefresh(); break;
     case 'logout': run(API.logout).then(() => location.reload()); break;
     case 'filter': S.filter = v; render(); break;
@@ -1718,6 +1744,7 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }
   if (t.closest('#eform')) { if (t.name === 'unit_price') t.dataset.touched = '1'; if (t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); } calcExp(); return; }
+  if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
   if (t.closest('#oform')) { if (t.dataset.i === 'u') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
 document.addEventListener('change', (e) => {
@@ -1765,6 +1792,11 @@ document.addEventListener('submit', (e) => {
     items.push({ product_id: pid, kind: r.querySelector('[data-i=k]').value, qty: +r.querySelector('[data-i=q]').value || 1, unit_price: +r.querySelector('[data-i=u]').value || 0 });
   });
   if (!items.length) { $('#oerr').textContent = 'اختار عطر واحد على الأقل'; return; }
+  const off = items.map((i) => prod(i.product_id)).find((x) => x && notForSale(x));
+  if (off && (!f.elements.source || f.elements.source.value !== 'cost_out')) {
+    $('#oerr').textContent = `«${off.title}» ${isDraft(off) ? 'مسودة' : 'مؤرشف'} على شوبيفاي، مش معروضة للبيع. لو الحركة «خرج بسعر التكلفة» اختارها من «جه منين».`;
+    return;
+  }
   const short = items.find((i) => i.kind === 'bottle' && prod(i.product_id).have < i.qty);
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
   const p = {

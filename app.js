@@ -8,6 +8,13 @@ const HASH = new URLSearchParams(location.hash.replace(/^#/, ''));
 const RECOVERY = HASH.get('type') === 'recovery';
 const LINK_ERROR = HASH.get('error_code') || HASH.get('error') || null;
 
+// الفلتر اللي جاي من لينك (?tab=stock&f=need) — عشان الريفريش يفضل على نفس الفلتر
+const QS = new URLSearchParams(location.search);
+const VIEWS = ['home', 'stock', 'orders', 'expenses', 'report', 'settings'];
+const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted'];
+const INIT_VIEW = VIEWS.includes(QS.get('tab')) ? QS.get('tab') : (FILTERS.includes(QS.get('f')) ? 'stock' : 'home');
+const INIT_FILTER = FILTERS.includes(QS.get('f')) ? QS.get('f') : 'all';
+
 // ---------- helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,8 +31,8 @@ const SOURCE = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: '
 
 // ---------- state ----------
 const S = {
-  user: null, view: 'home', products: [], orders: [], months: {}, settings: {}, log: [],
-  q: '', filter: 'all', open: null, ofilter: 'all', omonth: 'all', rmonth: mKey(new Date()),
+  user: null, view: INIT_VIEW, products: [], orders: [], months: {}, settings: {}, log: [],
+  q: '', filter: INIT_FILTER, open: null, ofilter: 'all', omonth: 'all', rmonth: mKey(new Date()),
   sync: 'idle', syncMsg: '',
 };
 const set = (k, d) => (S.settings[k] ?? d);
@@ -549,6 +556,15 @@ function monthStats(key) {
 // =====================================================================
 // Render
 // =====================================================================
+// نخلي اللينك يوصف الفلتر (الريفريش واللينك اللي يتبعت يفضل زي ما هو)
+function syncUrl() {
+  const u = new URLSearchParams(location.search);
+  if (S.view === 'home') u.delete('tab'); else u.set('tab', S.view);
+  if (S.view === 'stock' && (S.filter === 'need' || S.filter === 'uncounted')) u.set('f', S.filter); else u.delete('f');
+  const qs = u.toString();
+  try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (_) {}
+}
+
 function render() {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.view));
   const v = $('#view');
@@ -585,9 +601,9 @@ function vHome() {
   const uncounted = S.products.filter((p) => !isCounted(p));
   const needCard = need.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
     <div class="list">${need.slice(0, 5).map((p) => { const h = project(p).have; return `<div class="row nrow"><span class="grow"><span class="p-name">${esc(p.title)}</span>${og(p)}${nameTag(p)}</span><b class="${h <= 0 ? 'neg' : ''}">${h}</b><button class="btn sm" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`; }).join('')}</div>
-    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">شوف الكل (${need.length})</a></div>` : ''}
-    ${uncounted.length ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">${uncounted.length} عطر لسه محتاج تحط كميته</a></div>` : ''}</div>`
-    : uncounted.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">مفيش حاجة ناقصة</span></div><div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">${uncounted.length} عطر لسه محتاج تحط كميته</a></div></div>` : '';
+    ${need.length > 5 ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="need">شوف الكل (${need.length})</a></div>` : ''}
+    ${uncounted.length ? `<div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} عطر لسه محتاج تحط كميته</a></div>` : ''}</div>`
+    : uncounted.length ? `<div class="card"><div class="row"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">مفيش حاجة ناقصة</span></div><div class="row"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} عطر لسه محتاج تحط كميته</a></div></div>` : '';
   return `${setup}${needCard}
   <div class="metrics">
     <div class="m big"><p>عندنا دلوقتي</p><b>${fmt(total)} زجاجة</b><small>${holderTotals()}قيمتهم ≈ ${money(shelfValue())} بضاعة على الرف</small></div>
@@ -636,21 +652,35 @@ function vStock() {
   const q = S.q.trim().toLowerCase();
   const ms = monthSold(mKey(new Date()));
   // البحث بيدوّر في كل العطور — حتى المسودة والمؤرشف والمخفي واللي اتشال من شوبيفاي
-  let list = q ? S.products.slice() : S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
+  // الفلترين دول بيبصّوا على كل العطور (حتى المخفي والمسودة) عشان الأرقام تطابق الكارت
+  const allList = S.filter === 'need' || S.filter === 'uncounted';
+  let list = q || allList ? S.products.slice() : S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
   if (!q) {
     if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
     if (S.filter === 'out') list = list.filter((p) => p.have === 0);
     if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
     if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
     if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
+    if (S.filter === 'need') list = list.filter((p) => isCounted(p) && project(p).have <= lowAlert());
+    if (S.filter === 'uncounted') list = list.filter((p) => !isCounted(p));
   }
   if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
   const s30 = soldSince(30);
   list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
+  // «محتاج تعبئة»: اللي خلص (0) الأول
+  if (S.filter === 'need') list.sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
+  if (S.filter === 'uncounted') list.sort((a, b) => a.title.localeCompare(b.title));
+  // شيب الفلتر — ظاهر ودوس عليه يرجّع «الكل»
+  const fchip = S.filter === 'need'
+    ? `<div class="chips"><button class="chip on fclear" data-a="filter" data-v="all">محتاج تعبئة · ${list.length} عطر (${lowAlert()} أو أقل) ✕</button></div>`
+    : S.filter === 'uncounted'
+      ? `<div class="chips"><button class="chip on fclear" data-a="filter" data-v="all">لسه محتاج تحط كميته · ${list.length} عطر ✕</button></div>`
+      : '';
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
   return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
     <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}</div></div>
+  ${fchip}
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
 }
@@ -1637,14 +1667,14 @@ async function shopAction(v) {
 // ---------- events ----------
 document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-tab]');
-  if (tab) { S.view = tab.dataset.tab; render(); scrollTo(0, 0); return; }
+  if (tab) { S.view = tab.dataset.tab; render(); syncUrl(); scrollTo(0, 0); return; }
   if (e.target.id === 'modal') { closeModal(); return; }
   if (!e.target.closest('.pk')) document.querySelectorAll('.pk-list').forEach((l) => { l.hidden = true; });
   const el = e.target.closest('[data-a]'); if (!el) return;
   const a = el.dataset.a, id = el.dataset.id, v = el.dataset.v;
   if (el.tagName === 'A') e.preventDefault();
   switch (a) {
-    case 'tab': S.view = v; render(); break;
+    case 'tab': S.view = v; if (el.dataset.f) S.filter = el.dataset.f; render(); syncUrl(); break;
     case 'pkpick': {
       const row = el.closest('.item-row'), p = prod(id);
       row.querySelector('[data-i=p]').value = id;
@@ -1659,7 +1689,7 @@ document.addEventListener('click', (e) => {
     }
     case 'hardrefresh': hardRefresh(); break;
     case 'logout': run(API.logout).then(() => location.reload()); break;
-    case 'filter': S.filter = v; render(); break;
+    case 'filter': S.filter = v; render(); syncUrl(); break;
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;

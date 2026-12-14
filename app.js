@@ -20,7 +20,7 @@ const mKey = (d) => { const x = new Date(d); return x.getFullYear() + '-' + Stri
 const mDate = (k) => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1);
 const OUT = (s) => s === 'sent' || s === 'delivered';
 const STATUS = { sent: 'اتبعت', delivered: 'استلم', refused: 'رفض', cancelled: 'اتلغى' };
-const SOURCE = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', quick: 'بيع سريع', other: 'تاني' };
+const SOURCE = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', cost_out: 'خرج بسعر التكلفة', quick: 'بيع سريع', other: 'تاني' };
 
 // ---------- state ----------
 const S = {
@@ -147,7 +147,7 @@ function demoApi() {
   const P = (id) => D.products.find((p) => p.id === id);
   const sv = (k) => D.settings.find((s) => s.key === k).value;
   const log = (product_id, what, delta, note, at) => D.log.unshift({ at: at || new Date().toISOString(), by_email: ME, product_id, what, delta, note });
-  const SRC = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', quick: 'بيع سريع', other: 'تاني' };
+  const SRC = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', cost_out: 'خرج بسعر التكلفة', quick: 'بيع سريع', other: 'تاني' };
   const label = (o) => `${o.number || '#' + o.id} (${SRC[o.source] || 'تاني'}${o.customer ? ' · ' + o.customer : ''}): ${o.order_items.map((i) => i.title + (i.kind === 'tester' ? ' تستر' : '') + ' ×' + i.qty).join('، ')} · ${Math.round(o.total)} ج`;
   const apply = (o, sign) => {
     const ids = [];
@@ -416,7 +416,7 @@ const softReload = () => { clearTimeout(reloadT); reloadT = setTimeout(() => rel
 const pending = new Set(); let pushT;
 function queuePush(ids) {
   // العطور اللي لسه مش على شوبيفاي مالهاش لازمة تتبعت
-  (ids || []).forEach((i) => { const p = prod(i); if (p && p.shop_status === 'LOCAL') return; pending.add(i); });
+  (ids || []).forEach((i) => { const p = prod(i); if (p && (p.shop_status === 'LOCAL' || isDraft(p))) return; pending.add(i); });
   if (!pending.size) return;
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
@@ -440,13 +440,18 @@ function setSync(s, msg = '') {
 // =====================================================================
 const prod = (id) => S.products.find((p) => p.id === id);
 const isOff = (p) => p.hidden || p.shop_status === 'GONE' || /يختف/.test(p.plan_status || ''); // يختفي في الشيت = مخفي هنا كمان
-const visible = () => S.products.filter((p) => !isOff(p));
+const visible = () => S.products.filter((p) => !isOff(p)); // ظاهر في الإدارة ومحسوب في المخزون (بيشمل المسودات)
+const isDraft = (p) => p.shop_status === 'DRAFT'; // مسودة على شوبيفاي: بضاعة موجودة على الرف بس مش معروضة للبيع
+const sellable = () => visible().filter((p) => !isDraft(p));
+// «خرج بسعر التكلفة»: بيخصم من المخزون، بس مش بيعة ومش ربح
+const isCostOut = (o) => !!o && o.source === 'cost_out';
+const SOLD = (o) => OUT(o.status) && !isCostOut(o);
 const lowAlert = () => set('low_alert', 2);
 
 function soldSince(days) {
   const t = Date.now() - days * 86400000, m = {};
   for (const o of S.orders) {
-    if (!OUT(o.status) || new Date(o.created_at).getTime() < t) continue;
+    if (!SOLD(o) || new Date(o.created_at).getTime() < t) continue;
     for (const it of o.items) if (it.kind === 'bottle' && it.product_id) m[it.product_id] = (m[it.product_id] || 0) + it.qty;
   }
   return m;
@@ -454,7 +459,7 @@ function soldSince(days) {
 function monthSold(key) {
   const m = {};
   for (const o of S.orders) {
-    if (!OUT(o.status) || mKey(o.created_at) !== key) continue;
+    if (!SOLD(o) || mKey(o.created_at) !== key) continue;
     for (const it of o.items) {
       if (!it.product_id) continue;
       const x = (m[it.product_id] ||= { bottle: 0, tester: 0 });
@@ -465,7 +470,7 @@ function monthSold(key) {
 }
 function weekPlan() {
   const sold = soldSince(14), days = set('cover_days', 14), out = [];
-  for (const p of visible()) {
+  for (const p of sellable()) {
     const s = sold[p.id] || 0;
     const target = Math.ceil((s / 14) * days);
     let make = Math.max(0, target - p.have);
@@ -488,7 +493,7 @@ function filledSince(days) {
 }
 // فرص: عطر مكسبه حلو وعندنا منه قليل
 function chances(skip) {
-  return visible().filter((p) => !skip.has(p.id) && p.have <= lowAlert() && +p.bottle_price > 0)
+  return sellable().filter((p) => !skip.has(p.id) && p.have <= lowAlert() && +p.bottle_price > 0)
     .map((p) => { const c = cost(p, 'bottle'); return { p, profit: p.bottle_price - c, pct: Math.round((p.bottle_price - c) / p.bottle_price * 100) }; })
     .filter((x) => x.profit > 0).sort((a, b) => b.profit - a.profit).slice(0, 3);
 }
@@ -496,11 +501,11 @@ function chances(skip) {
 function slowOnes() {
   if (!S.orders.some((o) => OUT(o.status))) return [];
   const s30 = soldSince(30);
-  return visible().filter((p) => p.have >= 5 && !s30[p.id]).sort((a, b) => b.have - a.have).slice(0, 3);
+  return sellable().filter((p) => p.have >= 5 && !s30[p.id]).sort((a, b) => b.have - a.have).slice(0, 3);
 }
 function planCount() { const w = weekPlan(); return w.length + chances(new Set(w.map((x) => x.p.id))).length; }
 function monthStats(key) {
-  const os = S.orders.filter((o) => mKey(o.created_at) === key);
+  const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
   const out = os.filter((o) => OUT(o.status));
   const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0 };
   for (const o of out) {
@@ -627,13 +632,14 @@ function vStock() {
   if (S.filter === 'out') list = list.filter((p) => p.have === 0);
   if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
   if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
+  if (S.filter === 'draft') list = list.filter((p) => isDraft(p));
   if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
   const s30 = soldSince(30);
   list = list.slice().sort((a, b) => b.have - a.have || (s30[b.id] || 0) - (s30[a.id] || 0) || a.title.localeCompare(b.title));
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
   return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
-    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('hidden', 'مخفي')}</div></div>
+    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('draft', 'مسودة')}${chip('hidden', 'مخفي')}</div></div>
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
 }
@@ -668,7 +674,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}
+      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : ''}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -723,17 +729,18 @@ function vOrders() {
   <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
   ${list.length ? list.map(orderCard).join('') : '<div class="empty">مفيش أوردرات هنا. أوردرات الموقع بتنزل لوحدها، والباقي سجّله بـ "+ أوردر من برّه".</div>'}`;
 }
-// «إيد بإيد» = تسليم فوري، فالحالة تروح «استلم» على طول (زي البيع السريع)
-const handStatus = (source, current, wasHand) => (source === 'hand' ? 'delivered' : wasHand ? 'sent' : current);
+// «إيد بإيد» و«خرج بسعر التكلفة» = مفيش شحن، فالحالة تروح «استلم» على طول (زي البيع السريع)
+const INSTANT = new Set(['hand', 'cost_out']);
+const handStatus = (source, current, wasInstant) => (INSTANT.has(source) ? 'delivered' : wasInstant ? 'sent' : current);
 function orderForm() {
-  const opts = visible().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
+  const opts = sellable().map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><select data-i="p"><option value="">العطر…</option>${opts}</select>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
     <button type="button" data-a="rmrow" aria-label="شيل">×</button></div>`;
   openModal(`<h3>أوردر من برّه</h3><form class="form" id="oform">
-    <div class="row"><label class="grow">جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="other">تاني</option></select></label>
+    <div class="row"><label class="grow">جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option></select></label>
       <label class="grow">الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option></select></label></div>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
     <label>المدينة<input name="city"></label>
@@ -750,15 +757,16 @@ function orderForm() {
 }
 function calcForm() {
   const f = $('#oform'); if (!f) return;
+  const atCost = f.elements.source ? f.elements.source.value === 'cost_out' : false; // خرج بسعر التكلفة: السعر = التكلفة
   let sub = 0;
   f.querySelectorAll('.item-row').forEach((r) => {
     const p = prod(r.querySelector('[data-i=p]').value), k = r.querySelector('[data-i=k]').value;
     const u = r.querySelector('[data-i=u]');
-    if (p && !u.dataset.touched) u.value = k === 'tester' ? p.tester_price : p.bottle_price;
+    if (p && !u.dataset.touched) u.value = atCost ? Math.round(cost(p, k)) : (k === 'tester' ? p.tester_price : p.bottle_price);
     sub += (+u.value || 0) * (+r.querySelector('[data-i=q]').value || 0);
   });
-  const total = sub - (+f.discount.value || 0) + (+f.shipping_paid.value || 0);
-  $('#osum').textContent = 'الإجمالي: ' + money(total);
+  const total = sub - (+f.elements.discount.value || 0) + (+f.elements.shipping_paid.value || 0);
+  $('#osum').textContent = (atCost ? 'قيمة التكلفة (مش بيعة): ' : 'الإجمالي: ') + money(total);
 }
 
 // ---------- التقرير ----------
@@ -775,7 +783,7 @@ function vReport() {
   const inp = (k, f, v, extra = '') => `<td><input type="number" min="0" data-m="${k}" data-mf="${f}" value="${v}">${extra}</td>`;
   const sel = S.rmonth, ms = monthSold(sel), st = monthStats(sel);
   const ranked = Object.entries(ms).map(([id, x]) => ({ p: prod(id), n: x.bottle + x.tester, x })).filter((r) => r.p).sort((a, b) => b.n - a.n);
-  const none = visible().filter((p) => !ms[p.id]);
+  const none = sellable().filter((p) => !ms[p.id]);
   return `<h2>التقرير الشهري <small>بالجنيه · الأوردرات اللي اترفضت أو اتلغت مش محسوبة</small></h2>
   <div class="tbl-wrap"><table>
     <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">الشحن المجاني</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
@@ -1434,7 +1442,7 @@ const TESTER = /^(تستر|تيستر|تسترات|tester|testers)$/;
 const STOP = new Set(['من', 'في', 'و', 'كمان', 'تاني', 'بتاع', 'بتاعه', 'بتوع', 'و', 'يا', 'انا', 'احنا', 'الحمد', 'لله', 'كده', 'بس', 'خلاص', 'النهارده', 'امبارح', 'دول', 'ده', 'دي', 'منهم', 'منه', 'منها', 'كل', 'واحد', 'and', 'of']);
 function aliasTable() {
   const T = [];
-  for (const p of S.products.filter((x) => x.shop_status !== 'GONE')) {
+  for (const p of S.products.filter((x) => x.shop_status !== 'GONE' && !isDraft(x))) {
     const names = [p.title, p.original, ...(AR_NAMES[p.title] || []), ...(AR_ORIG[p.title] || [])].filter(Boolean);
     for (const n of names) T.push({ id: p.id, key: arNorm(n).replace(/[^\p{L}\p{N}]/gu, ''), sk: skel(n), words: arNorm(n).split(/\s+/).length });
   }
@@ -1570,7 +1578,7 @@ async function shopAction(v) {
     } catch (e) { setSync('err', e.message); render(); }
   };
   if (v === 'track') {
-    const total = visible().reduce((a, p) => a + p.have, 0);
+    const total = sellable().reduce((a, p) => a + p.have, 0);
     ask('تشغيل تتبع المخزون على Shopify', `ده هيبعت الأعداد اللي هنا (${fmt(total)} زجاجة) لـ Shopify، ويخلّي أي عطر عدده 0 يبقى Out of Stock على الموقع.<br><b>اتأكد إنك كتبت الأعداد الحقيقية الأول.</b>`, 'شغّل', go, true);
   } else await go();
 }
@@ -1679,6 +1687,7 @@ document.addEventListener('click', (e) => {
     case 'expmonth': S.emonth = v; S.view = 'expenses'; render(); break;
     case 'sell': {
       const p = prod(id);
+      if (isDraft(p)) { toast('«' + p.title + '» مسودة على شوبيفاي، مش معروضة للبيع.'); break; }
       if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
       addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
     }
@@ -1710,7 +1719,9 @@ document.addEventListener('change', (e) => {
   if (t.form?.id === 'oform' && t.name === 'source') {
     const f = t.form, sel = f.elements.status, was = f.dataset.wasHand === '1';
     if (sel) sel.value = handStatus(t.value, sel.value, was);
-    f.dataset.wasHand = t.value === 'hand' ? '1' : '';
+    f.dataset.wasHand = INSTANT.has(t.value) ? '1' : '';
+    f.querySelectorAll('[data-i=u]').forEach((u) => delete u.dataset.touched); // السعر يتملي من جديد حسب نوع الحركة
+    calcForm();
   }
   if (t.dataset.hitem && t.value) { run(async () => { await API.rpc('set_item_holder', { p_item: +t.dataset.hitem, p_holder: t.value }); await reload(); toast(`اتسجل إنها من عند ${who(t.value)} ✓`); }); return; }
   if (t.id === 'omonth') { S.omonth = t.value; render(); }
@@ -1749,9 +1760,10 @@ document.addEventListener('submit', (e) => {
   });
   if (!items.length) { $('#oerr').textContent = 'اختار عطر واحد على الأقل'; return; }
   const short = items.find((i) => i.kind === 'bottle' && prod(i.product_id).have < i.qty);
+  const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
   const p = {
-    source: f.source.value, status: f.status.value, customer: f.customer.value || null, phone: f.phone.value || null, city: f.city.value || null,
-    discount: +f.discount.value || 0, shipping_paid: +f.shipping_paid.value || 0, free_shipping: f.free_shipping.checked, note: f.note.value || null, items,
+    source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
+    discount: +val('discount') || 0, shipping_paid: +val('shipping_paid') || 0, free_shipping: !!(fe.free_shipping && fe.free_shipping.checked), note: val('note') || null, items,
   };
   const save = () => run(async () => { const r = await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast('الأوردر اتسجل'); });
   if (short) { $('#oerr').textContent = `"عندنا" من ${prod(short.product_id).title} أقل من العدد. هيتسجل والعدد هيبقى 0.`; if (f.dataset.warned) save(); f.dataset.warned = '1'; return; }

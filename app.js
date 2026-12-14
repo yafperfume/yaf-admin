@@ -738,6 +738,8 @@ function vOrders() {
 // «إيد بإيد» و«خرج بسعر التكلفة» = مفيش شحن، فالحالة تروح «استلم» على طول (زي البيع السريع)
 const INSTANT = new Set(['hand', 'cost_out']);
 const handStatus = (source, current, wasInstant) => (INSTANT.has(source) ? 'delivered' : wasInstant ? 'sent' : current);
+// المتاح فعلاً دلوقتي: المخزون ناقص اللي اتباع ولسه مااتخصمش من شوبيفاي
+const availOf = (p) => (p ? Math.max(0, project(p).have) : 0);
 // اختيار العطر بالكتابة: بيدوّر عربي وإنجليزي، وبيوري اللي مش للبيع بلافتة
 function pkLabel(p) {
   const base = esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
@@ -762,13 +764,13 @@ function pkFilter(row, term) {
   if (!t) { sel.value = ''; list.hidden = true; list.innerHTML = ''; return; }
   const hits = S.products.filter((p) => qMatch(t, p.title + ' ' + (p.original || '') + ' ' + (p.handle || ''))).slice(0, 30);
   list.innerHTML = hits.length
-    ? hits.map((p) => `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)}${p.have ? ` <span class="pk-have">· عندنا ${p.have}</span>` : ''}</button>`).join('')
+    ? hits.map((p) => { const a = availOf(p); return `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)} <span class="pk-have">${a > 0 ? '· المتاح ' + a : '· خلص'}</span></button>`; }).join('')
     : '<div class="pk-empty">مفيش عطر بالاسم ده</div>';
   list.hidden = false;
 }
 function orderForm() {
   const opts = S.products.map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
-  const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
+  const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><div class="pk-avail" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
@@ -1633,6 +1635,10 @@ document.addEventListener('click', (e) => {
       row.querySelector('[data-i=p]').value = id;
       row.querySelector('[data-i=pq]').value = p ? p.title + (origOf(p) ? ' — ' + origOf(p) : '') : '';
       row.querySelector('.pk-list').hidden = true;
+      const a = availOf(p), av = row.querySelector('.pk-avail');
+      av.hidden = false; av.className = 'pk-avail' + (a > 0 ? '' : ' out');
+      av.textContent = a > 0 ? `المتاح: ${a}` : 'المتاح: 0 — خلص من المخزون';
+      const q = row.querySelector('[data-i=q]'); q.max = String(a); if (+q.value > a) q.value = a > 0 ? a : 1;
       const u = row.querySelector('[data-i=u]'); delete u.dataset.touched;
       calcForm(); break;
     }
@@ -1730,7 +1736,6 @@ document.addEventListener('click', (e) => {
     case 'expmonth': S.emonth = v; S.view = 'expenses'; render(); break;
     case 'sell': {
       const p = prod(id);
-      if (notForSale(p)) { toast('«' + p.title + '» ' + (isDraft(p) ? 'مسودة' : 'مؤرشف') + ' على شوبيفاي، مش معروضة للبيع.'); break; }
       if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
       addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
     }
@@ -1756,6 +1761,10 @@ document.addEventListener('input', (e) => {
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }
   if (t.closest('#eform')) { if (t.name === 'unit_price') t.dataset.touched = '1'; if (t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); } calcExp(); return; }
   if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
+  if (t.dataset.i === 'q') {
+    const r = t.closest('.item-row'), pr = prod(r.querySelector('[data-i=p]').value);
+    if (pr && r.querySelector('[data-i=k]').value !== 'tester') { const a = availOf(pr); if (+t.value > a) t.value = Math.max(a, 1); }
+  }
   if (t.closest('#oform')) { if (t.dataset.i === 'u') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
 document.addEventListener('change', (e) => {
@@ -1803,21 +1812,23 @@ document.addEventListener('submit', (e) => {
     items.push({ product_id: pid, kind: r.querySelector('[data-i=k]').value, qty: +r.querySelector('[data-i=q]').value || 1, unit_price: +r.querySelector('[data-i=u]').value || 0 });
   });
   if (!items.length) { $('#oerr').textContent = 'اختار عطر واحد على الأقل'; return; }
-  // المسودة والمؤرشف بس هما «مش للبيع». المخفي (يختفي) لافتة بس — بيتباع عادي.
-  const off = items.map((i) => prod(i.product_id)).find((x) => x && notForSale(x));
-  if (off && (!f.elements.source || f.elements.source.value !== 'cost_out')) {
-    const why = isDraft(off) ? 'مسودة على شوبيفاي' : 'مؤرشف على شوبيفاي';
-    $('#oerr').textContent = `«${off.title}» ${why}، فمش معروضة للبيع. لو الحركة «خرج بسعر التكلفة» اختارها من «جه منين».`;
-    return;
+  // الحالة لافتة بس — كل العطور بتتباع عادي. القيد الوحيد هو المتاح في المخزون.
+  const need = {};
+  items.forEach((i) => { if (i.kind !== 'tester') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
+  let stockErr = '';
+  for (const [pid, n] of Object.entries(need)) {
+    const pr = prod(pid); if (!pr) continue;
+    const a = availOf(pr);
+    if (a <= 0) { stockErr = `«${pr.title}» المتاح منه 0 — مش هينفع يتسجل بيع. سجّل الكمية من تاب المخزون الأول.`; break; }
+    if (n > a) { stockErr = `«${pr.title}» المتاح منه ${a} بس، وانت كاتب ${n}. قلّل العدد.`; break; }
   }
-  const short = items.find((i) => i.kind === 'bottle' && prod(i.product_id).have < i.qty);
+  if (stockErr) { $('#oerr').textContent = stockErr; return; }
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
   const p = {
     source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
     discount: +val('discount') || 0, shipping_paid: +val('shipping_paid') || 0, free_shipping: !!(fe.free_shipping && fe.free_shipping.checked), note: val('note') || null, items,
   };
   const save = () => run(async () => { const r = await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast('الأوردر اتسجل'); });
-  if (short) { $('#oerr').textContent = `"عندنا" من ${prod(short.product_id).title} أقل من العدد. هيتسجل والعدد هيبقى 0.`; if (f.dataset.warned) save(); f.dataset.warned = '1'; return; }
   save();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });

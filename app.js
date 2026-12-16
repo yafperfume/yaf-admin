@@ -826,7 +826,8 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
 
 // ---------- الأوردرات ----------
 function orderCard(o) {
-  const items = o.items.map((i) => { const p = prod(i.product_id); return `${esc(i.title || p?.title || '؟')}${og(p)}${nameTag(p)}${i.kind === 'tester' ? ' (تستر)' : ''} ×${i.qty}`; }).join('، ');
+  const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
+    return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind === 'tester' ? ' <span class="pill">تستر</span>' : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
   const ps = pStatus(o.id);
   const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
@@ -897,6 +898,8 @@ function orderForm(edit = null) {
     <label>جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option>${edit && edit.source === 'shopify' ? '<option value="shopify">الموقع</option>' : edit && edit.source === 'quick' ? '<option value="quick">بيع سريع</option>' : ''}</select></label>
     <div><div class="muted">المنتجات (السعر بيتملي لوحده)</div><div id="irows">${row}</div>
       <button type="button" class="btn add-row" data-a="addrow">+ زوّد منتج</button></div>
+    <div id="offerLine" class="offer-line"></div>
+    <label id="giftBox" class="gift-box" hidden>🎁 التستر الهدية: اختار الريحة<select name="gift"><option value="">لسه العميل ماختارش</option>${S.products.filter((p) => !isOff(p)).map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('')}</select></label>
     <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
     <details class="more-opts"><summary>تفاصيل أكتر (خصم، ملاحظة)</summary>
@@ -928,7 +931,11 @@ function fillOrderForm(o) {
   fe.city.value = g || o.city || '';
   fe.discount.value = +o.discount || 0; fe.note.value = o.note || '';
   const rows = $('#irows'); rows.innerHTML = '';
+  const giftIt = o.items.find((i) => i.kind === 'tester' && +i.unit_price === 0);
+  if (giftIt && giftIt.product_id) fe.gift.value = giftIt.product_id;
+  if (o.source === 'shopify') fe.discount.dataset.touched = '1';
   for (const it of o.items) {
+    if (it === giftIt) continue;
     rows.insertAdjacentHTML('beforeend', S._row);
     const r = rows.lastElementChild, p = prod(it.product_id);
     r.querySelector('[data-i=p]').value = it.product_id || '';
@@ -937,11 +944,22 @@ function fillOrderForm(o) {
     r.querySelector('[data-i=q]').value = it.qty;
     const u = r.querySelector('[data-i=u]'); u.value = +it.unit_price; u.dataset.touched = '1';
   }
-  if (!o.items.length) rows.insertAdjacentHTML('beforeend', S._row);
+  if (!rows.children.length) rows.insertAdjacentHTML('beforeend', S._row);
   if (o.discount || o.note || o.status !== 'sent') f.querySelector('.more-opts').open = true;
 }
 // الشحن بيتحسب لوحده: العميل بيدفع سعر المحافظة لحد ما الأوردر يوصل للشحن المجاني، وتكلفته علينا = سعر المحافظة. إيد بإيد = مفيش شحن.
 // أوردرات الموقع بتفضل على أرقام شوبيفاي، والشحن اللي اتعدّل بإيد بيفضل زي ما هو طول ما المحافظة ماتغيرتش.
+// سلم العروض زي شوبيفاي: بيتحسب على زجاجات الـ50 مل بس
+// 2 = شحن مجاني (من 1298) · 3 = خصم 10% · 4 = خصم 15% + تستر هدية · 5 وأكتر = خصم 20% + تستر هدية
+function offerOf(n) { return n >= 5 ? { pct: 20, gift: true } : n === 4 ? { pct: 15, gift: true } : n === 3 ? { pct: 10, gift: false } : { pct: 0, gift: false }; }
+function formBottles(f) {
+  let n = 0, sub = 0;
+  f.querySelectorAll('.item-row').forEach((r) => {
+    if (!r.querySelector('[data-i=p]').value || r.querySelector('[data-i=k]').value !== 'bottle') return;
+    const q = +r.querySelector('[data-i=q]').value || 0; n += q; sub += q * (+r.querySelector('[data-i=u]').value || 0);
+  });
+  return { n, sub };
+}
 function autoShip(f, sub) {
   const fe = f.elements, src = fe.source.value, city = fe.city.value, disc = +fe.discount.value || 0;
   const old = f.dataset.id ? S.orders.find((x) => x.id === +f.dataset.id) : null;
@@ -961,6 +979,15 @@ function calcForm() {
     if (p && !u.dataset.touched) u.value = atCost ? Math.round(cost(p, k)) : (k === 'tester' ? p.tester_price : p.bottle_price);
     sub += (+u.value || 0) * (+r.querySelector('[data-i=q]').value || 0);
   });
+  // العرض: الخصم بيتملي لوحده (لو ماكتبتش رقم بإيدك)، والتستر الهدية من 4 زجاجات
+  const b = formBottles(f), of = atCost ? offerOf(0) : offerOf(b.n), dEl = f.elements.discount;
+  if (!dEl.dataset.touched) dEl.value = Math.round(b.sub * of.pct) / 100;
+  const ob = $('#offerLine');
+  if (ob) {
+    const next = b.n < 3 ? (3 - b.n === 1 ? 'زجاجة' : 'زجاجتين') + ' كمان = خصم 10%' : b.n === 3 ? 'زجاجة كمان = خصم 15% + تستر هدية' : b.n === 4 ? 'زجاجة كمان = خصم 20%' : '';
+    ob.innerHTML = atCost || !b.n ? '' : of.pct ? `<b>العرض: خصم ${of.pct}%${of.gift ? ' + تستر هدية' : ''}</b> · ${b.n} زجاجة${next ? ' · <span class="muted">' + next + '</span>' : ''}` : `<span class="muted">${b.n} زجاجة · ${next}</span>`;
+    $('#giftBox').hidden = !of.gift;
+  }
   const sh = autoShip(f, sub);
   const total = sub - (+f.elements.discount.value || 0) + sh.paid;
   $('#osum').textContent = atCost ? 'قيمة التكلفة (مش بيعة): ' + money(total)
@@ -1948,7 +1975,7 @@ document.addEventListener('input', (e) => {
     const r = t.closest('.item-row'), pr = prod(r.querySelector('[data-i=p]').value);
     if (pr && r.querySelector('[data-i=k]').value !== 'tester') { const a = availOf(pr); if (+t.value > a) t.value = Math.max(a, 1); }
   }
-  if (t.closest('#oform')) { if (t.dataset.i === 'u') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
+  if (t.closest('#oform')) { if (t.dataset.i === 'u' || t.name === 'discount') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
@@ -1995,6 +2022,7 @@ document.addEventListener('submit', (e) => {
     items.push({ product_id: pid, kind: r.querySelector('[data-i=k]').value, qty: +r.querySelector('[data-i=q]').value || 1, unit_price: +r.querySelector('[data-i=u]').value || 0 });
   });
   if (!items.length) { $('#oerr').textContent = 'اختار عطر واحد على الأقل'; return; }
+  if (!$('#giftBox').hidden && f.elements.gift.value) items.push({ product_id: f.elements.gift.value, kind: 'tester', qty: 1, unit_price: 0 });
   // الحالة لافتة بس — كل العطور بتتباع عادي. القيد الوحيد هو المتاح في المخزون.
   const need = {};
   items.forEach((i) => { if (i.kind !== 'tester') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });

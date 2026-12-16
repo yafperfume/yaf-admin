@@ -318,3 +318,8 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .o-ph{gap:6px;align-items:center}
 .o-ph bdi{font-weight:600;text-align:start;letter-spacing:.3px}
 .o-ph a.btn{text-decoration:none;color:inherit}
+
+/* سطر العميل: الاسم · المحافظة · التليفون */
+.o-cust .grow{font-size:14px;line-height:1.7}
+.o-phn{font-weight:600;letter-spacing:.3px}
+.o-ic{text-decoration:none;font-size:16px;margin-inline-start:4px}

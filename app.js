@@ -826,11 +826,11 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
 
 // ---------- الأوردرات ----------
 // تليفون العميل: رقم ظاهر + اتصال + واتساب (الرقم المصري 01x بيتحول لـ 201x)
-function phoneRow(ph) {
-  const raw = String(ph || '').replace(/[^0-9+]/g, '');
-  if (!raw) return '<div class="row o-ph"><span class="muted">مفيش رقم تليفون</span></div>';
+function phoneBits(o) {
+  const ph = o.phone, raw = String(ph || '').replace(/[^0-9+]/g, '');
+  if (!raw) return ['quick', 'hand', 'cost_out'].includes(o.source) ? '' : ' · <span class="muted">مفيش رقم</span>';
   const wa = raw.replace(/^\+/, '').replace(/^0(?=1)/, '20');
-  return `<div class="row o-ph"><bdi class="grow" dir="ltr">${esc(ph)}</bdi><a class="btn sm" href="tel:${raw}">اتصال</a><a class="btn sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">واتساب</a></div>`;
+  return ` · <bdi dir="ltr" class="o-phn">${esc(ph)}</bdi> <a class="o-ic" href="tel:${raw}" title="اتصال">📞</a><a class="o-ic" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="واتساب">💬</a>`;
 }
 function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
@@ -843,8 +843,7 @@ function orderCard(o) {
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
     ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
-    <div class="row"><span class="muted grow">${esc([o.customer, o.city].filter(Boolean).join(' · '))}</span><b>${money(o.total)}</b></div>
-    ${o.phone || !["quick", "hand", "cost_out"].includes(o.source) ? phoneRow(o.phone) : ""}
+    <div class="row o-cust"><span class="grow">${([o.customer ? '<b>' + esc(o.customer) + '</b>' : '', esc(o.city || '')].filter(Boolean).join(' · ') + phoneBits(o)).replace(/^ · /, '')}</span><b>${money(o.total)}</b></div>
     <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
       <span class="grow"></span><button class="btn sm" data-a="editorder" data-id="${o.id}">تعديل الأوردر</button><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>

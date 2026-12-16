@@ -273,6 +273,16 @@ function demoApi() {
         if (!OUT(o.status) && OUT(a.p_status)) ids = apply(o, 1);
         log(null, 'status', null, `${label(o)} · ${STATUS[o.status]} ← ${STATUS[a.p_status]}${OUT(o.status) && !OUT(a.p_status) ? ' (الزجاجات رجعت للمخزون)' : ''}`);
         o.status = a.p_status; r = { touched: ids };
+      } else if (fn === 'update_order') {
+        const i = D.orders.findIndex((x) => x.id === a.p_order); const o = D.orders[i]; const before = label(o);
+        const ids = OUT(o.status) ? apply(o, -1) : [];
+        D.orders.splice(i, 1); const keepSeq = D.seq; D.seq = o.id;
+        const q = { ...a.p, created_at: o.created_at, number: o.number };
+        const st0 = q.status; q.status = 'refused'; mk(q); D.seq = keepSeq; // من غير ما يخصم
+        const n = D.orders.find((x) => x.id === o.id); D.log.shift(); n.status = st0; n.shipping_cost = a.p.shipping_cost;
+        D.orders.sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
+        const ids2 = OUT(n.status) ? apply(n, 1) : [];
+        log(null, 'order_edit', null, before + ' ← ' + label(n)); r = { touched: [...new Set([...ids, ...ids2])] };
       } else if (fn === 'delete_order') {
         const i = D.orders.findIndex((x) => x.id === a.p_order); const o = D.orders[i];
         log(null, 'order_del', null, label(o));
@@ -352,6 +362,7 @@ function describe(l) {
       return `<b>${n}</b> باع: ${note}`;
     }
     case 'status': return `<b>${n}</b> غيّر حالة أوردر ${note}`;
+    case 'order_edit': return `<b>${n}</b> عدّل أوردر ${note}`;
     case 'order_del': return `<b>${n}</b> مسح أوردر ${note}`;
     case 'product': return `<b>${n}</b> عدّل <b>${t}</b>: ${note}`;
     case 'setting': return `<b>${n}</b> غيّر إعداد: ${note}`;
@@ -827,7 +838,7 @@ function orderCard(o) {
     <div class="row"><span class="muted grow">${esc([o.customer, o.city].filter(Boolean).join(' · '))}</span><b>${money(o.total)}</b></div>
     <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
-      <span class="grow"></span><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
+      <span class="grow"></span><button class="btn sm" data-a="editorder" data-id="${o.id}">تعديل الأوردر</button><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
   </div>`;
 }
 function vOrders() {
@@ -874,7 +885,7 @@ function pkFilter(row, term) {
     : '<div class="pk-empty">مفيش عطر بالاسم ده</div>';
   list.hidden = false;
 }
-function orderForm() {
+function orderForm(edit = null) {
   const opts = S.products.map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><div class="pk-avail" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
     <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
@@ -882,14 +893,14 @@ function orderForm() {
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
     <button type="button" data-a="rmrow" aria-label="شيل">×</button></div>`;
   const govs = GOVS.map(([v, ar]) => `<option value="${v}">${ar} · شحن ${zoneCost(v)} ج</option>`).join('');
-  openModal(`<h3>أوردر من برّه</h3><form class="form" id="oform">
-    <label>جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option></select></label>
+  openModal(`<h3>${edit ? 'تعديل أوردر ' + esc(edit.number || '#' + edit.id) : 'أوردر من برّه'}</h3><form class="form" id="oform"${edit ? ` data-id="${edit.id}"` : ''}>
+    <label>جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option>${edit && edit.source === 'shopify' ? '<option value="shopify">الموقع</option>' : edit && edit.source === 'quick' ? '<option value="quick">بيع سريع</option>' : ''}</select></label>
     <div><div class="muted">المنتجات (السعر بيتملي لوحده)</div><div id="irows">${row}</div>
       <button type="button" class="btn add-row" data-a="addrow">+ زوّد منتج</button></div>
     <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
     <details class="more-opts"><summary>تفاصيل أكتر (خصم، شحن، ملاحظة)</summary>
-      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option></select></label>
+      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option>' + (edit.status === 'cancelled' ? '<option value="cancelled">اتلغى</option>' : '') : ''}</select></label>
       <div class="row"><label class="grow">خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
         <label class="grow">شحن دفعه العميل<input name="shipping_paid" type="number" min="0" value="0"></label></div>
       <div class="row"><label class="grow">تكلفة الشحن علينا<select name="ship_mode"><option value="zone">حسب المحافظة</option><option value="none">بدون شحن / تسليم يد بيد</option><option value="manual">مبلغ يدوي</option></select></label>
@@ -900,7 +911,41 @@ function orderForm() {
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
     <p class="err" id="oerr"></p></form>`);
   S._row = row;
+  if (edit) fillOrderForm(edit);
   calcForm();
+}
+// المحافظة من نص الأوردر (أوردرات الموقع بتيجي "مدينة · محافظة")
+function govOf(city) {
+  const c = normCity(city); if (!c) return '';
+  const hit = GOVS.find(([v, ar]) => c === normCity(v) || c === normCity(ar))
+    || GOVS.find(([v, ar]) => c.split(' · ').some((x) => x === normCity(v) || x === normCity(ar)))
+    || GOVS.find(([v, ar]) => c.includes(normCity(v)) || c.includes(normCity(ar)));
+  return hit ? hit[0] : '';
+}
+function fillOrderForm(o) {
+  const f = $('#oform'), fe = f.elements;
+  fe.source.value = o.source; if (INSTANT.has(o.source)) f.dataset.wasHand = '1';
+  fe.status.value = o.status;
+  fe.customer.value = o.customer || ''; fe.phone.value = o.phone || '';
+  const g = govOf(o.city);
+  if (!g && o.city) fe.city.insertAdjacentHTML('beforeend', `<option value="${esc(o.city)}">${esc(o.city)}</option>`);
+  fe.city.value = g || o.city || '';
+  fe.discount.value = +o.discount || 0; fe.shipping_paid.value = +o.shipping_paid || 0;
+  fe.free_shipping.checked = !!o.free_shipping; fe.note.value = o.note || '';
+  const m = o.shipping_cost == null ? 'zone' : shipModeOf(o);
+  fe.ship_mode.value = m; if (m === 'manual') fe.ship_manual.value = +o.shipping_cost;
+  const rows = $('#irows'); rows.innerHTML = '';
+  for (const it of o.items) {
+    rows.insertAdjacentHTML('beforeend', S._row);
+    const r = rows.lastElementChild, p = prod(it.product_id);
+    r.querySelector('[data-i=p]').value = it.product_id || '';
+    r.querySelector('[data-i=pq]').value = p ? p.title : (it.title || '');
+    r.querySelector('[data-i=k]').value = it.kind;
+    r.querySelector('[data-i=q]').value = it.qty;
+    const u = r.querySelector('[data-i=u]'); u.value = +it.unit_price; u.dataset.touched = '1';
+  }
+  if (!o.items.length) rows.insertAdjacentHTML('beforeend', S._row);
+  if (o.items.length || o.discount || o.note || m !== 'zone') f.querySelector('.more-opts').open = true;
 }
 function calcForm() {
   const f = $('#oform'); if (!f) return;
@@ -1874,6 +1919,7 @@ document.addEventListener('click', (e) => {
     case 'status': addPending({ t: 'status', oid: +id, to: v }); break;
     case 'delorder': ask('مسح الأوردر؟', 'استخدمه بس لو الأوردر اتسجل غلط. لو العميل رفض، دوس "رفض" بدل المسح. المخزون هيرجع زي ما كان.', 'امسح', () => run(async () => { const r = await API.rpc('delete_order', { p_order: +id }); await reload(); queuePush(r.touched); }), true); break;
     case 'neworder': orderForm(); break;
+    case 'editorder': { const o = S.orders.find((x) => String(x.id) === String(id)); if (o) orderForm(o); break; }
     case 'addrow': $('#irows').insertAdjacentHTML('beforeend', S._row); break;
     case 'rmrow': if (document.querySelectorAll('.item-row').length > 1) { el.closest('.item-row').remove(); calcForm(); } break;
     case 'close': closeModal(); break;
@@ -1947,9 +1993,14 @@ document.addEventListener('submit', (e) => {
   const need = {};
   items.forEach((i) => { if (i.kind !== 'tester') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
   let stockErr = '';
+  const editId = f.dataset.id ? +f.dataset.id : null, old = editId ? S.orders.find((x) => x.id === editId) : null;
+  const back = {}; // اللي هيرجع للمخزون لما الأوردر القديم يتشال
+  if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind !== 'tester' && i.product_id) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
+  const willOut = OUT(f.elements.status.value);
   for (const [pid, n] of Object.entries(need)) {
+    if (!willOut) break;
     const pr = prod(pid); if (!pr) continue;
-    const a = availOf(pr);
+    const a = availOf(pr) + (back[pid] || 0);
     if (a <= 0) { stockErr = `«${pr.title}» المتاح منه 0 — مش هينفع يتسجل بيع. سجّل الكمية من تاب المخزون الأول.`; break; }
     if (n > a) { stockErr = `«${pr.title}» المتاح منه ${a} بس، وانت كاتب ${n}. قلّل العدد.`; break; }
   }
@@ -1967,7 +2018,7 @@ document.addEventListener('submit', (e) => {
     discount: +val('discount') || 0, shipping_paid: +val('shipping_paid') || 0, free_shipping: !!(fe.free_shipping && fe.free_shipping.checked), note: val('note') || null, items,
     shipping_cost: ship,
   };
-  const save = () => run(async () => { const r = await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast('الأوردر اتسجل'); });
+  const save = () => run(async () => { const r = editId ? await API.rpc('update_order', { p_order: editId, p }) : await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast(editId ? 'الأوردر اتعدّل' : 'الأوردر اتسجل'); });
   save();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });

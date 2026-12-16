@@ -313,3 +313,8 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .offer-line{font-size:14px}
 .offer-line:empty{display:none}
 .gift-box{background:rgba(184,149,90,.12);border:1px solid var(--bd);border-radius:10px;padding:8px 10px}
+
+/* تليفون العميل في كارت الأوردر */
+.o-ph{gap:6px;align-items:center}
+.o-ph bdi{font-weight:600;text-align:start;letter-spacing:.3px}
+.o-ph a.btn{text-decoration:none;color:inherit}

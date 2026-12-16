@@ -741,6 +741,14 @@ const SHIP_ZONES = [
   { cost: 135, names: ['qena','luxor','aswan','قنا','الاقصر','اسوان','نجع حمادي','ارمنت','ادفو','كوم امبو'] },
   { cost: 195, names: ['matrouh','marsa matrouh','red sea','hurghada','safaga','marsa alam','south sinai','sharm','dahab','north sinai','arish','new valley','kharga','مطروح','مرسي مطروح','البحر الاحمر','الغردقه','سفاجا','القصير','مرسي علم','جنوب سيناء','شرم الشيخ','دهب','نويبع','طابا','شمال سيناء','العريش','الوادي الجديد','الخارجه','الداخله','حلايب','شلاتين','راس غارب'] },
 ];
+// المحافظات زي ما هي في شوبيفاي (القيمة إنجليزي عشان تطابق أوردرات الموقع)
+const GOVS = [
+  ['Cairo','القاهرة'],['Giza','الجيزة'],['6th of October','6 أكتوبر'],['Helwan','حلوان'],['Qalyubia','القليوبية'],
+  ['Alexandria','الإسكندرية'],['Al Sharqia','الشرقية'],['Dakahlia','الدقهلية'],['Gharbia','الغربية'],['Monufia','المنوفية'],
+  ['Kafr el-Sheikh','كفر الشيخ'],['Beheira','البحيرة'],['Damietta','دمياط'],['Port Said','بورسعيد'],['Ismailia','الإسماعيلية'],['Suez','السويس'],
+  ['Beni Suef','بني سويف'],['Faiyum','الفيوم'],['Minya','المنيا'],['Asyut','أسيوط'],['Sohag','سوهاج'],['Qena','قنا'],['Luxor','الأقصر'],['Aswan','أسوان'],
+  ['Matrouh','مطروح'],['Red Sea','البحر الأحمر'],['North Sinai','شمال سيناء'],['South Sinai','جنوب سيناء'],['New Valley','الوادي الجديد'],
+];
 const normCity = (s) => String(s || '').toLowerCase().replace(/[أإآا]/g, 'ا').replace(/[ىي]/g, 'ي').replace(/[ةه]/g, 'ه').replace(/\s+/g, ' ').trim();
 const zoneCost = (city) => {
   const c = normCity(city);
@@ -777,7 +785,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><span class="p-name">${esc(p.title)}</span> ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${stockNote(p)}
+      <div><span class="p-name">${esc(p.title)}</span>${p.bottle_price ? ` <span class="p-price">${money(p.bottle_price)}</span>` : ''} ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${stockNote(p)}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -873,19 +881,22 @@ function orderForm() {
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
     <button type="button" data-a="rmrow" aria-label="شيل">×</button></div>`;
+  const govs = GOVS.map(([v, ar]) => `<option value="${v}">${ar} · شحن ${zoneCost(v)} ج</option>`).join('');
   openModal(`<h3>أوردر من برّه</h3><form class="form" id="oform">
-    <div class="row"><label class="grow">جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option></select></label>
-      <label class="grow">الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option></select></label></div>
-    <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
-    <label>المدينة<input name="city"></label>
+    <label>جه منين<select name="source"><option value="whatsapp">واتساب</option><option value="instagram">إنستجرام</option><option value="facebook">فيسبوك</option><option value="hand">إيد بإيد</option><option value="cost_out">خرج بسعر التكلفة (اللي واخده من الشركاء)</option><option value="other">تاني</option></select></label>
     <div><div class="muted">المنتجات (السعر بيتملي لوحده)</div><div id="irows">${row}</div>
-      <button type="button" class="btn sm" data-a="addrow" style="margin-top:6px">+ منتج</button></div>
-    <div class="row"><label class="grow">خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
-      <label class="grow">شحن دفعه العميل<input name="shipping_paid" type="number" min="0" value="0"></label></div>
-    <div class="row"><label class="grow">تكلفة الشحن علينا<select name="ship_mode"><option value="zone">حسب المحافظة</option><option value="none">بدون شحن / تسليم يد بيد</option><option value="manual">مبلغ يدوي</option></select></label>
-      <label class="grow">المبلغ (للمبلغ اليدوي)<input name="ship_manual" type="number" min="0" placeholder="ج"></label></div>
-    <label class="chk"><input name="free_shipping" type="checkbox"> الشحن مجاني على العميل</label>
-    <label>ملاحظة<input name="note"></label>
+      <button type="button" class="btn add-row" data-a="addrow">+ زوّد منتج</button></div>
+    <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
+    <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
+    <details class="more-opts"><summary>تفاصيل أكتر (خصم، شحن، ملاحظة)</summary>
+      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option></select></label>
+      <div class="row"><label class="grow">خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
+        <label class="grow">شحن دفعه العميل<input name="shipping_paid" type="number" min="0" value="0"></label></div>
+      <div class="row"><label class="grow">تكلفة الشحن علينا<select name="ship_mode"><option value="zone">حسب المحافظة</option><option value="none">بدون شحن / تسليم يد بيد</option><option value="manual">مبلغ يدوي</option></select></label>
+        <label class="grow">المبلغ (للمبلغ اليدوي)<input name="ship_manual" type="number" min="0" placeholder="ج"></label></div>
+      <label class="chk"><input name="free_shipping" type="checkbox"> الشحن مجاني على العميل</label>
+      <label>ملاحظة<input name="note"></label>
+    </details>
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
     <p class="err" id="oerr"></p></form>`);
   S._row = row;
@@ -972,9 +983,23 @@ function vExpenses() {
     <div class="m"><p>خامات</p><b>${money(tMat)}</b></div>
     <div class="m"><p>مصروف تاني</p><b>${money(tOther)}</b><small>بيتخصم من الربح</small></div>
   </div>
+  ${profitCard(k)}
   ${shelfCard()}
   <p class="muted">الزيت والخامات بتدخل في تكلفة الزجاجة لما تتباع، فمش بتتخصم من الربح مرتين. المصروف التاني (مواصلات، شحن خامات...) بيتجمع على "مصاريف تانية" في التقرير.</p>
   ${rows || '<div class="empty">لسه مفيش مصروفات الشهر ده. دوس "+ مصروف".</div>'}`;
+}
+// ربح الشهر: بيتحسب لوحده من الأوردرات، حتى لو مفيش مصروفات متسجلة
+function profitCard(k) {
+  const st = monthStats(k);
+  if (!st.orders) return '<div class="card"><b>ربح الشهر</b><p class="muted" style="margin:6px 0 0">لسه مفيش بيع الشهر ده. أول ما أوردر يتسجل، الربح بيتحسب لوحده.</p></div>';
+  return `<div class="card profit"><div class="row"><b class="grow">ربح الشهر</b><button class="btn sm" data-tab="report">التفاصيل في التقرير</button></div>
+    <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers ? ' و' + st.testers + ' تستر' : ''} بـ</span><b>${money(st.revenue - st.discount)}</b></div>
+    <div class="row"><span class="grow">− تكلفة الزجاجات (زيت + كحول + إزاز وعلبة)</span><b>${money(st.cogs)}</b></div>
+    <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
+    <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
+    <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
+    <div class="row sep"><span class="grow"><b>صافي الربح</b></span><b class="net ${st.net < 0 ? 'neg' : 'pos'}">${money(st.net)}</b></div>
+    <p class="muted" style="margin:6px 0 0">تكلفة الزجاجة بتتحسب لوحدها من سعر الزيت والجرامات، فالربح بيطلع صح حتى لو ماسجلتش مصروفات. الزيت والخامات اللي بتسجلها هنا بتوريك الفلوس اللي خرجت بس.</p></div>`;
 }
 // قيمة البضاعة اللي على الرف، متقسمة زي معادلة الشيت (للمعلومة بس، مش مصروف)
 function shelfCard() {
@@ -1935,6 +1960,7 @@ document.addEventListener('submit', (e) => {
   let ship = null;
   if (shipMode === 'none') ship = 0;
   else if (shipMode === 'manual') ship = Math.max(0, +val('ship_manual') || 0);
+  else if (INSTANT.has(val('source'))) ship = 0; // إيد بإيد: مفيش شحن
   else { const z = zoneCost(val('city')); ship = z == null ? null : z; }
   const p = {
     source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,

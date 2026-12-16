@@ -294,3 +294,13 @@ main,.card,.sbar{min-width:0;max-width:100%}
 /* ٣ أرقام في سطر واحد على الموبايل */
 .stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
 .stat b{font-size:17px}
+
+/* أوردر من برّه: زرار إضافة منتج كبير، والتفاصيل مقفولة */
+.btn.add-row{display:block;width:100%;margin-top:8px;padding:12px;font-size:16px;font-weight:700;color:var(--wine);border:2px dashed var(--wine);background:transparent}
+.more-opts{border:1px solid var(--bd);border-radius:10px;padding:8px 10px}
+.more-opts summary{cursor:pointer;color:var(--mut);font-size:14px}
+.more-opts[open]{display:flex;flex-direction:column;gap:10px}
+.p-price{font-size:12px;color:var(--mut);font-weight:500;white-space:nowrap}
+.card.profit .row{margin-top:4px}
+.card.profit .sep{border-top:1px solid var(--bd);padding-top:6px}
+.card.profit .net{font-size:20px}

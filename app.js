@@ -170,7 +170,7 @@ function demoApi() {
   const mk = (p) => {
     const o = {
       id: D.seq++, source: p.source || 'other', number: p.number || null, customer: p.customer || null, phone: p.phone || null,
-      city: p.city || null, status: p.status || 'sent', discount: +p.discount || 0, shipping_paid: +p.shipping_paid || 0,
+      city: p.city || null, status: p.status || 'sent', discount: +p.discount || 0, extra_discount: +p.extra_discount || 0, shipping_paid: +p.shipping_paid || 0, shipping_cost: p.shipping_cost ?? null,
       note: p.note || null, created_at: p.created_at || new Date().toISOString(), created_by: p.source === 'shopify' ? 'shopify' : ME,
       order_items: (p.items || []).map((it) => {
         const pr = P(it.product_id);
@@ -527,6 +527,19 @@ function slowOnes() {
   const s30 = soldSince(30);
   return sellable().filter((p) => p.have >= 5 && !s30[p.id]).sort((a, b) => b.have - a.have).slice(0, 3);
 }
+// الشحن اللي علينا فعلًا في أوردر = تكلفة الشحن ناقص اللي العميل دفعه للشحن (لو التكلفة لسه ماتسجلتش = صفر)
+const netShip = (o) => (o.shipping_cost == null ? 0 : shipCost(o) - (+o.shipping_paid || 0));
+// حساب الأوردر الواحد: بيعة − تكلفة البضاعة − تغليف − الشحن اللي علينا
+// اتلغى = مفيش حاجة · رفض = الزجاجات رجعت، بس الشحن اتدفع (العميل مادفعش حاجة)
+function orderMoney(o) {
+  const z = { sales: 0, goods: 0, pack: 0, ship: 0, cost: 0, profit: 0 };
+  if (isCostOut(o)) return z;
+  if (o.status === 'refused') { const s = shipCost(o); return { ...z, ship: s, cost: s, profit: -s }; }
+  if (!OUT(o.status)) return z;
+  const goods = o.items.reduce((a, i) => a + i.qty * (+i.unit_cost || 0), 0), pack = set('order_pack', 2), ship = netShip(o);
+  const sales = (+o.subtotal || 0) - (+o.discount || 0), cost = goods + pack + ship;
+  return { sales, goods, pack, ship, cost, profit: sales - cost };
+}
 function planCount() { const w = weekPlan(); return w.length + chances(new Set(w.map((x) => x.p.id))).length; }
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
@@ -534,7 +547,7 @@ function monthStats(key) {
   const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0 };
   for (const o of out) {
     r.discount += +o.discount || 0;
-    r.freeShip += shipCost(o); // تكلفة الشحن المسجلة على كل أوردر
+    r.freeShip += netShip(o); // تكلفة الشحن المسجلة على كل أوردر، ناقص اللي العميل دفعه للشحن
     r.cogs += set('order_pack', 2);
     if (o.status === 'sent') r.pending++;
     for (const it of o.items) {
@@ -542,6 +555,9 @@ function monthStats(key) {
       r.revenue += it.qty * it.unit_price; r.cogs += it.qty * it.unit_cost;
     }
   }
+  // الأوردرات اللي اترفضت: الشحن اتدفع والعميل مادفعش، فده خسارة على الشهر
+  r.refusedShip = os.filter((o) => o.status === 'refused').reduce((a, o) => a + shipCost(o), 0);
+  r.freeShip += r.refusedShip;
   r.sale = r.revenue - r.discount - r.cogs - r.freeShip;
   const mo = S.months[key] || {};
   r.fixed = mo.fixed ?? set('fixed_default', 7948);
@@ -836,7 +852,7 @@ function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
     return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind === 'tester' ? ' <span class="pill">تستر</span>' : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
   const ps = pStatus(o.id);
-  const seg = ['sent', 'delivered', 'refused'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
+  const seg = ['sent', 'delivered', 'refused', 'cancelled'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}</span></div>
@@ -845,19 +861,41 @@ function orderCard(o) {
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row o-cust"><span class="grow">${([o.customer ? '<b>' + esc(o.customer) + '</b>' : '', esc(o.city || '')].filter(Boolean).join(' · ') + phoneBits(o)).replace(/^ · /, '')}</span><b>${money(o.total)}</b></div>
     <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
-    <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
+    ${profitRows(o)}
+    <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' && o.source === 'shopify' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
       <span class="grow"></span><button class="btn sm" data-a="editorder" data-id="${o.id}">تعديل الأوردر</button><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
   </div>`;
+}
+// الخصم والتكلفة والمكسب في كارت الأوردر
+function profitRows(o) {
+  if (isCostOut(o)) return '';
+  const extra = +o.extra_discount || 0, offer = Math.max(0, (+o.discount || 0) - extra);
+  const disc = offer || extra ? `<div class="row o-disc"><span class="muted grow">الخصم: ${[offer ? 'عرض ' + fmt(offer) : '', extra ? '<b class="gold-t">إضافي ' + fmt(extra) + '</b>' : ''].filter(Boolean).join(' + ')}</span><b>−${money(offer + extra)}</b></div>` : '';
+  if (o.status === 'cancelled') return disc + '<div class="row o-pr"><span class="muted grow">اتلغى: الزجاجات رجعت، ومفيش مكسب ولا تكلفة</span></div>';
+  const m = orderMoney(o);
+  if (o.status === 'refused') return disc + `<div class="row o-pr"><span class="muted grow">رفض: الزجاجات رجعت، بس الشحن اتدفع${o.shipping_cost == null ? ' (لسه ماتسجلش)' : ''}</span><b class="neg">${money(m.profit)}</b></div>`;
+  const parts = ['بضاعة ' + fmt(m.goods), 'تغليف ' + fmt(m.pack)];
+  if (m.ship > 0) parts.push('شحن ' + fmt(m.ship)); else if (m.ship < 0) parts.push('العميل دفع شحن زيادة ' + fmt(-m.ship));
+  const pct = m.sales > 0 ? Math.round(m.profit / m.sales * 100) + '%' : '';
+  return disc + `<div class="o-pr"><div class="row"><span class="muted grow">التكلفة: ${parts.join(' + ')}</span><b>${money(m.cost)}</b></div>
+    <div class="row"><span class="grow"><b>المكسب</b>${o.status === 'sent' ? ' <span class="muted">(لما يستلم)</span>' : ''}</span><span class="muted">${pct}</span><b class="${m.profit < 0 ? 'neg' : 'pos'}">${money(m.profit)}</b></div></div>`;
 }
 function vOrders() {
   const months = [...new Set(S.orders.map((o) => mKey(o.created_at)))];
   let list = S.orders;
   if (S.ofilter !== 'all') list = list.filter((o) => o.status === S.ofilter);
   if (S.omonth !== 'all') list = list.filter((o) => mKey(o.created_at) === S.omonth);
+  const sm = list.reduce((a, o) => { const m = orderMoney(o); a.sales += m.sales; a.cost += m.cost; a.profit += m.profit; return a; }, { sales: 0, cost: 0, profit: 0 });
+  const sumCard = sm.sales || sm.cost ? `<div class="metrics o-sum">
+    <div class="m"><p>المبيعات</p><b>${money(sm.sales)}</b><small>بعد الخصم</small></div>
+    <div class="m"><p>التكلفة</p><b>${money(sm.cost)}</b><small>بضاعة + تغليف + شحن</small></div>
+    <div class="m"><p>المكسب</p><b class="${sm.profit < 0 ? 'neg' : 'pos'}">${money(sm.profit)}</b><small>${sm.sales > 0 ? Math.round(sm.profit / sm.sales * 100) + '% من المبيعات' : ''}</small></div>
+  </div>` : '';
   const chip = (k, t) => `<button class="chip ${S.ofilter === k ? 'on' : ''}" data-a="ofilter" data-v="${k}">${t} <span class="muted">${k === 'all' ? S.orders.length : S.orders.filter((o) => o.status === k).length}</span></button>`;
   return `<div class="row"><button class="btn primary" data-a="neworder">+ أوردر من برّه</button><span class="grow"></span>
     <select id="omonth" style="width:auto"><option value="all">كل الشهور</option>${months.map((k) => `<option value="${k}" ${S.omonth === k ? 'selected' : ''}>${mfmt.format(mDate(k))}</option>`).join('')}</select></div>
   <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
+  ${sumCard}
   ${list.length ? list.map(orderCard).join('') : '<div class="empty">مفيش أوردرات هنا. أوردرات الموقع بتنزل لوحدها، والباقي سجّله بـ "+ أوردر من برّه".</div>'}`;
 }
 // «إيد بإيد» و«خرج بسعر التكلفة» = مفيش شحن، فالحالة تروح «استلم» على طول (زي البيع السريع)
@@ -906,12 +944,14 @@ function orderForm(edit = null) {
     <div><div class="muted">المنتجات (السعر بيتملي لوحده)</div><div id="irows">${row}</div>
       <button type="button" class="btn add-row" data-a="addrow">+ زوّد منتج</button></div>
     <div id="offerLine" class="offer-line"></div>
+    <div class="extra-disc"><label class="grow">🎁 خصم إضافي (لحبايبنا) <span class="muted">فوق خصم العرض</span><input name="extra" type="number" min="0" step="any" value="0" inputmode="decimal"></label>
+      <label>بـ<select name="extra_unit"><option value="egp">جنيه</option><option value="pct">%</option></select></label></div>
     <label id="giftBox" class="gift-box" hidden>🎁 التستر الهدية: اختار الريحة<select name="gift"><option value="">لسه العميل ماختارش</option>${S.products.filter((p) => !isOff(p)).map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('')}</select></label>
     <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
-    <details class="more-opts"><summary>تفاصيل أكتر (خصم، ملاحظة)</summary>
-      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option>' + (edit.status === 'cancelled' ? '<option value="cancelled">اتلغى</option>' : '') : ''}</select></label>
-      <label>خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
+    <details class="more-opts"><summary>تفاصيل أكتر (الحالة، خصم العرض، ملاحظة)</summary>
+      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option><option value="cancelled">اتلغى</option>' : ''}</select></label>
+      <label>خصم العرض (ج) <span class="muted">بيتحسب لوحده من سلم العروض</span><input name="discount" type="number" min="0" value="0"></label>
       <label>ملاحظة<input name="note"></label>
     </details>
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
@@ -936,7 +976,10 @@ function fillOrderForm(o) {
   const g = govOf(o.city);
   if (!g && o.city) fe.city.insertAdjacentHTML('beforeend', `<option value="${esc(o.city)}">${esc(o.city)}</option>`);
   fe.city.value = g || o.city || '';
-  fe.discount.value = +o.discount || 0; fe.note.value = o.note || '';
+  const ex = +o.extra_discount || 0;
+  fe.discount.value = Math.max(0, (+o.discount || 0) - ex); fe.extra.value = ex; fe.extra_unit.value = 'egp';
+  if (ex) fe.discount.dataset.touched = '1'; // خصم العرض يفضل زي ما اتسجل
+  fe.note.value = o.note || '';
   const rows = $('#irows'); rows.innerHTML = '';
   const giftIt = o.items.find((i) => i.kind === 'tester' && +i.unit_price === 0);
   if (giftIt && giftIt.product_id) fe.gift.value = giftIt.product_id;
@@ -996,9 +1039,23 @@ function calcForm() {
     $('#giftBox').hidden = !of.gift;
   }
   const sh = autoShip(f, sub);
-  const total = sub - (+f.elements.discount.value || 0) + sh.paid;
-  $('#osum').textContent = atCost ? 'قيمة التكلفة (مش بيعة): ' + money(total)
-    : 'الإجمالي: ' + money(total) + (INSTANT.has(f.elements.source.value) ? '' : sh.free ? ' (شحن مجاني)' : sh.paid ? ` (منها شحن ${fmt(sh.paid)})` : '');
+  const offer = +f.elements.discount.value || 0, extra = extraAmt(f, sub - offer);
+  const total = sub - offer - extra + sh.paid;
+  // المكسب المتوقع: البيعة − تكلفة البضاعة − التغليف − الشحن اللي علينا
+  let goods = 0;
+  f.querySelectorAll('.item-row').forEach((r) => { const p = prod(r.querySelector('[data-i=p]').value); if (p) goods += cost(p, r.querySelector('[data-i=k]').value) * (+r.querySelector('[data-i=q]').value || 0); });
+  const gp = prod(f.elements.gift?.value); if (gp && !$('#giftBox').hidden) goods += cost(gp, 'tester');
+  const profit = sub - offer - extra - goods - set('order_pack', 2) - ((+sh.cost || 0) - sh.paid);
+  $('#osum').innerHTML = atCost ? 'قيمة التكلفة (مش بيعة): ' + money(total)
+    : 'الإجمالي: ' + money(total) + (INSTANT.has(f.elements.source.value) ? '' : sh.free ? ' (شحن مجاني)' : sh.paid ? ` (منها شحن ${fmt(sh.paid)})` : '')
+      + (extra ? ` <span class="muted">· خصم إضافي ${fmt(extra)}</span>` : '')
+      + (goods ? `<br><small>التكلفة ${money(goods + set('order_pack', 2) + (+sh.cost || 0) - sh.paid)} · المكسب <span class="${profit < 0 ? 'neg' : 'pos'}">${money(profit)}</span></small>` : '');
+}
+// الخصم الإضافي بالجنيه (لو بالنسبة: من المبلغ بعد خصم العرض)، ومايعديش المبلغ نفسه
+function extraAmt(f, base) {
+  const v = +f.elements.extra?.value || 0; if (v <= 0) return 0;
+  const n = f.elements.extra_unit?.value === 'pct' ? Math.round(base * Math.min(v, 100) / 100) : v;
+  return Math.max(0, Math.min(n, base));
 }
 
 // ---------- التقرير ----------
@@ -1026,7 +1083,7 @@ function vReport() {
       <td class="num"><a href="#" data-a="expmonth" data-v="${r.key}">${fmt(r.buy)}</a></td></tr>`).join('')}
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
   </table></div>
-  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي)، والأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
+  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
   <b>المشتريات</b> (زيت وخامات) مش بتتخصم من صافي الربح، لأن تمنها بيدخل في تكلفة البضاعة لما الزجاجة تتباع. هي موجودة عشان تعرف الفلوس راحت فين.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
@@ -1062,8 +1119,10 @@ function vExpenses() {
   }
   return `<div class="row"><button class="btn primary" data-a="newexp">+ مصروف</button><span class="grow"></span>
     <select id="emonth" style="width:auto">${months.map((m) => `<option value="${m}" ${m === k ? 'selected' : ''}>${mfmt.format(mDate(m))}</option>`).join('')}</select></div>
-  <div class="metrics" style="margin-top:12px">
-    <div class="m"><p>إجمالي الشهر</p><b>${money(tOil + tMat + tOther)}</b><small>${list.length} مصروف</small></div>
+  ${monthCostCard(k)}
+  <h2 style="margin-top:14px">اللي سجلته بإيدك <small>${list.length ? list.length + ' مصروف' : 'لسه ماسجلتش حاجة الشهر ده'}</small></h2>
+  <div class="metrics">
+    <div class="m"><p>إجمالي المسجل</p><b>${money(tOil + tMat + tOther)}</b><small>${list.length} مصروف</small></div>
     <div class="m"><p>زيت</p><b>${money(tOil)}</b></div>
     <div class="m"><p>خامات</p><b>${money(tMat)}</b></div>
     <div class="m"><p>مصروف تاني</p><b>${money(tOther)}</b><small>بيتخصم من الربح</small></div>
@@ -1072,6 +1131,20 @@ function vExpenses() {
   ${shelfCard()}
   <p class="muted">الزيت والخامات بتدخل في تكلفة الزجاجة لما تتباع، فمش بتتخصم من الربح مرتين. المصروف التاني (مواصلات، شحن خامات...) بيتجمع على "مصاريف تانية" في التقرير.</p>
   ${rows || '<div class="empty">لسه مفيش مصروفات الشهر ده. دوس "+ مصروف".</div>'}`;
+}
+// مصروفات الشهر الحقيقية: بتتحسب لوحدها من الأوردرات والإعدادات، من غير ما حد يسجل حاجة
+function monthCostCard(k) {
+  const st = monthStats(k), fixAds = st.fixed + st.ads;
+  const total = st.cogs + st.freeShip + fixAds + st.other;
+  return `<h2 style="margin-top:12px">مصروفات ${esc(mfmt.format(mDate(k)))} <small>بتتحسب لوحدها</small></h2>
+  <div class="metrics">
+    <div class="m"><p>إجمالي المصروفات</p><b>${money(total)}</b><small>كل اللي تحت</small></div>
+    <div class="m"><p>تكلفة اللي اتباع</p><b>${money(st.cogs)}</b><small>${st.bottles} زجاجة${st.testers ? ' + ' + st.testers + ' تستر' : ''} + تغليف</small></div>
+    <div class="m"><p>شحن علينا</p><b>${money(st.freeShip)}</b><small>${st.refusedShip ? 'منها ' + fmt(st.refusedShip) + ' أوردرات رفض' : 'بعد اللي العميل دفعه'}</small></div>
+    <div class="m"><p>ثابتة + إعلانات</p><b>${money(fixAds)}</b><small>ثابتة ${fmt(st.fixed)} · إعلانات ${fmt(st.ads)}</small></div>
+    <div class="m"><p>مصاريف تانية</p><b>${money(st.other)}</b><small>من التقرير + المسجلة</small></div>
+  </div>
+  <p class="muted" style="margin:4px 0 0">المصاريف الثابتة والإعلانات بتتعدّل من <a href="#" data-a="tab" data-v="report">التقرير</a>.</p>`;
 }
 // ربح الشهر: بيتحسب لوحده من الأوردرات، حتى لو مفيش مصروفات متسجلة
 function profitCard(k) {
@@ -2047,10 +2120,11 @@ document.addEventListener('submit', (e) => {
   }
   if (stockErr) { $('#oerr').textContent = stockErr; return; }
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
-  const sh = autoShip(f, items.reduce((a, i) => a + i.qty * i.unit_price, 0));
+  const sub0 = items.reduce((a, i) => a + i.qty * i.unit_price, 0), sh = autoShip(f, sub0);
+  const offer = +val('discount') || 0, extra = extraAmt(f, sub0 - offer);
   const p = {
     source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
-    discount: +val('discount') || 0, shipping_paid: sh.paid, free_shipping: sh.free, note: val('note') || null, items,
+    discount: offer + extra, extra_discount: extra, shipping_paid: sh.paid, free_shipping: sh.free, note: val('note') || null, items,
     shipping_cost: sh.cost,
   };
   const save = () => run(async () => { const r = editId ? await API.rpc('update_order', { p_order: editId, p }) : await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast(editId ? 'الأوردر اتعدّل' : 'الأوردر اتسجل'); });

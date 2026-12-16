@@ -323,3 +323,14 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .o-cust .grow{font-size:14px;line-height:1.7}
 .o-phn{font-weight:600;letter-spacing:.3px}
 .o-ic{text-decoration:none;font-size:16px;margin-inline-start:4px}
+/* خصم إضافي ومكسب الأوردر */
+.m b.neg{color:var(--bad)}.m b.pos{color:var(--ok)}
+.o-sum{margin-bottom:10px}
+.o-disc,.o-pr{font-size:14px}
+.o-pr{border-top:1px dashed var(--bd);margin-top:6px;padding-top:6px}
+.o-pr .row{gap:8px}
+.gold-t{color:var(--gold)}
+.extra-disc{display:flex;gap:8px;align-items:flex-end;background:rgba(184,149,90,.12);border:1px solid var(--bd);border-radius:10px;padding:8px 10px}
+.extra-disc label:last-child select{width:auto}
+#osum small{font-weight:500}
+.seg button{padding:6px 10px}

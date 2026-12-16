@@ -899,13 +899,9 @@ function orderForm(edit = null) {
       <button type="button" class="btn add-row" data-a="addrow">+ زوّد منتج</button></div>
     <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
-    <details class="more-opts"><summary>تفاصيل أكتر (خصم، شحن، ملاحظة)</summary>
+    <details class="more-opts"><summary>تفاصيل أكتر (خصم، ملاحظة)</summary>
       <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option>' + (edit.status === 'cancelled' ? '<option value="cancelled">اتلغى</option>' : '') : ''}</select></label>
-      <div class="row"><label class="grow">خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
-        <label class="grow">شحن دفعه العميل<input name="shipping_paid" type="number" min="0" value="0"></label></div>
-      <div class="row"><label class="grow">تكلفة الشحن علينا<select name="ship_mode"><option value="zone">حسب المحافظة</option><option value="none">بدون شحن / تسليم يد بيد</option><option value="manual">مبلغ يدوي</option></select></label>
-        <label class="grow">المبلغ (للمبلغ اليدوي)<input name="ship_manual" type="number" min="0" placeholder="ج"></label></div>
-      <label class="chk"><input name="free_shipping" type="checkbox"> الشحن مجاني على العميل</label>
+      <label>خصم (ج)<input name="discount" type="number" min="0" value="0"></label>
       <label>ملاحظة<input name="note"></label>
     </details>
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
@@ -930,10 +926,7 @@ function fillOrderForm(o) {
   const g = govOf(o.city);
   if (!g && o.city) fe.city.insertAdjacentHTML('beforeend', `<option value="${esc(o.city)}">${esc(o.city)}</option>`);
   fe.city.value = g || o.city || '';
-  fe.discount.value = +o.discount || 0; fe.shipping_paid.value = +o.shipping_paid || 0;
-  fe.free_shipping.checked = !!o.free_shipping; fe.note.value = o.note || '';
-  const m = o.shipping_cost == null ? 'zone' : shipModeOf(o);
-  fe.ship_mode.value = m; if (m === 'manual') fe.ship_manual.value = +o.shipping_cost;
+  fe.discount.value = +o.discount || 0; fe.note.value = o.note || '';
   const rows = $('#irows'); rows.innerHTML = '';
   for (const it of o.items) {
     rows.insertAdjacentHTML('beforeend', S._row);
@@ -945,7 +938,18 @@ function fillOrderForm(o) {
     const u = r.querySelector('[data-i=u]'); u.value = +it.unit_price; u.dataset.touched = '1';
   }
   if (!o.items.length) rows.insertAdjacentHTML('beforeend', S._row);
-  if (o.items.length || o.discount || o.note || m !== 'zone') f.querySelector('.more-opts').open = true;
+  if (o.discount || o.note || o.status !== 'sent') f.querySelector('.more-opts').open = true;
+}
+// الشحن بيتحسب لوحده: العميل بيدفع سعر المحافظة لحد ما الأوردر يوصل للشحن المجاني، وتكلفته علينا = سعر المحافظة. إيد بإيد = مفيش شحن.
+// أوردرات الموقع بتفضل على أرقام شوبيفاي، والشحن اللي اتعدّل بإيد بيفضل زي ما هو طول ما المحافظة ماتغيرتش.
+function autoShip(f, sub) {
+  const fe = f.elements, src = fe.source.value, city = fe.city.value, disc = +fe.discount.value || 0;
+  const old = f.dataset.id ? S.orders.find((x) => x.id === +f.dataset.id) : null;
+  if (old && old.source === 'shopify') return { paid: +old.shipping_paid || 0, free: !!old.free_shipping, cost: old.shipping_cost };
+  if (INSTANT.has(src)) return { paid: 0, free: false, cost: 0 };
+  const z = zoneCost(city), free = sub - disc >= set('free_ship_from', 1298);
+  const cost = old && old.city === city && old.shipping_cost != null ? +old.shipping_cost : z;
+  return { paid: free || z == null ? 0 : z, free, cost };
 }
 function calcForm() {
   const f = $('#oform'); if (!f) return;
@@ -957,8 +961,10 @@ function calcForm() {
     if (p && !u.dataset.touched) u.value = atCost ? Math.round(cost(p, k)) : (k === 'tester' ? p.tester_price : p.bottle_price);
     sub += (+u.value || 0) * (+r.querySelector('[data-i=q]').value || 0);
   });
-  const total = sub - (+f.elements.discount.value || 0) + (+f.elements.shipping_paid.value || 0);
-  $('#osum').textContent = (atCost ? 'قيمة التكلفة (مش بيعة): ' : 'الإجمالي: ') + money(total);
+  const sh = autoShip(f, sub);
+  const total = sub - (+f.elements.discount.value || 0) + sh.paid;
+  $('#osum').textContent = atCost ? 'قيمة التكلفة (مش بيعة): ' + money(total)
+    : 'الإجمالي: ' + money(total) + (INSTANT.has(f.elements.source.value) ? '' : sh.free ? ' (شحن مجاني)' : sh.paid ? ` (منها شحن ${fmt(sh.paid)})` : '');
 }
 
 // ---------- التقرير ----------
@@ -2006,17 +2012,11 @@ document.addEventListener('submit', (e) => {
   }
   if (stockErr) { $('#oerr').textContent = stockErr; return; }
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');
-  // تكلفة الشحن علينا: حسب محافظة الأوردر، أو صفر، أو مبلغ يدوي
-  const shipMode = val('ship_mode') || 'zone';
-  let ship = null;
-  if (shipMode === 'none') ship = 0;
-  else if (shipMode === 'manual') ship = Math.max(0, +val('ship_manual') || 0);
-  else if (INSTANT.has(val('source'))) ship = 0; // إيد بإيد: مفيش شحن
-  else { const z = zoneCost(val('city')); ship = z == null ? null : z; }
+  const sh = autoShip(f, items.reduce((a, i) => a + i.qty * i.unit_price, 0));
   const p = {
     source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
-    discount: +val('discount') || 0, shipping_paid: +val('shipping_paid') || 0, free_shipping: !!(fe.free_shipping && fe.free_shipping.checked), note: val('note') || null, items,
-    shipping_cost: ship,
+    discount: +val('discount') || 0, shipping_paid: sh.paid, free_shipping: sh.free, note: val('note') || null, items,
+    shipping_cost: sh.cost,
   };
   const save = () => run(async () => { const r = editId ? await API.rpc('update_order', { p_order: editId, p }) : await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast(editId ? 'الأوردر اتعدّل' : 'الأوردر اتسجل'); });
   save();

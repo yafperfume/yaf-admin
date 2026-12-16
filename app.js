@@ -544,14 +544,14 @@ function planCount() { const w = weekPlan(); return w.length + chances(new Set(w
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
   const out = os.filter((o) => OUT(o.status));
-  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0 };
+  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0 };
   for (const o of out) {
     r.discount += +o.discount || 0;
     r.freeShip += netShip(o); // تكلفة الشحن المسجلة على كل أوردر، ناقص اللي العميل دفعه للشحن
     r.cogs += set('order_pack', 2);
     if (o.status === 'sent') r.pending++;
     for (const it of o.items) {
-      r.pieces += it.qty; r[it.kind === 'tester' ? 'testers' : 'bottles'] += it.qty;
+      r.pieces += it.qty; r[it.kind === 'tester' ? 'testers' : 'bottles'] += it.qty; if (it.kind === 'tester' && +it.unit_price === 0) r.gifts += it.qty;
       r.revenue += it.qty * it.unit_price; r.cogs += it.qty * it.unit_cost;
     }
   }
@@ -1151,8 +1151,8 @@ function profitCard(k) {
   const st = monthStats(k);
   if (!st.orders) return '<div class="card"><b>ربح الشهر</b><p class="muted" style="margin:6px 0 0">لسه مفيش بيع الشهر ده. أول ما أوردر يتسجل، الربح بيتحسب لوحده.</p></div>';
   return `<div class="card profit"><div class="row"><b class="grow">ربح الشهر</b><button class="btn sm" data-tab="report">التفاصيل في التقرير</button></div>
-    <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers ? ' و' + st.testers + ' تستر' : ''} بـ</span><b>${money(st.revenue - st.discount)}</b></div>
-    <div class="row"><span class="grow">− تكلفة الزجاجات (زيت + كحول + إزاز وعلبة)</span><b>${money(st.cogs)}</b></div>
+    <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers - st.gifts ? ' و' + (st.testers - st.gifts) + ' تستر' : ''} بسعر البيع${st.discount ? ' بعد الخصم' : ''}${st.gifts ? ' <span class="muted">(+ ' + st.gifts + ' تستر هدية ببلاش)</span>' : ''}</span><b>${money(st.revenue - st.discount)}</b></div>${st.pending ? '<p class="muted" style="margin:0">منهم ' + st.pending + ' أوردر لسه "اتبعت" ومااستلمش، ومحسوبين كأنهم اتباعوا. لو رفضوا، اعملهم رفض.</p>' : ''}
+    <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، و${set('order_pack', 2)} ج تغليف لكل أوردر)</span><b>${money(st.cogs)}</b></div>
     <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
     <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
     <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>

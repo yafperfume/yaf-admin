@@ -1219,16 +1219,23 @@ function monthCostCard(k) {
 // المصاريف الثابتة بند بند: بتتعدّل من هنا، والمجموع بيدخل في كل شهر
 function fixedCard(k) {
   if (!S.fixed) return '';
-  const rows = S.fixed.map((f) => `<div class="row fx-row"><input class="grow" data-fx="${f.id}" data-fxf="name" value="${esc(f.name)}" aria-label="البند">
-      <input type="number" min="0" step="any" data-fx="${f.id}" data-fxf="amount" value="${+f.amount}" style="width:110px" aria-label="المبلغ">
-      <button class="btn sm danger" data-a="delfixed" data-id="${f.id}" aria-label="شيل">شيل</button></div>`).join('');
   const own = (S.months[k] || {}).fixed;
-  return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedTotal())}</b></div>
-    <p class="muted" style="margin:4px 0 8px">غيّر الرقم وهو بيتحفظ لوحده. من غير إعلانات (الإعلانات بتتكتب كل شهر في التقرير).</p>
-    ${rows || '<p class="muted">مفيش بنود.</p>'}
-    <div class="row fx-row"><input class="grow" id="fxName" placeholder="بند جديد (مثلًا: إيجار)"><input id="fxAmt" type="number" min="0" step="any" placeholder="المبلغ" style="width:110px"><button class="btn sm primary" data-a="addfixed">+ ضيف</button></div>
-    ${own != null ? `<p class="muted" style="margin:6px 0 0">الشهر ده مكتوب له رقم ثابت بإيد في التقرير (${fmt(own)})، فالبنود مش بتأثر عليه.</p>` : ''}
-    <p class="muted" style="margin:6px 0 0">لما تغيّر بند، الشهور اللي فاتت بتفضل على الرقم القديم، والتغيير بيبدأ من الشهر ده.</p></div>`;
+  const ownNote = own != null ? `<p class="muted" style="margin:6px 0 0">الشهر ده مكتوب له رقم ثابت بإيد في التقرير (${fmt(own)})، فالبنود مش بتأثر عليه.</p>` : '';
+  if (!S.fxEdit) {
+    const rows = S.fixed.map((f) => `<li><span><bdi>${esc(f.name)}</bdi></span><b>${money(f.amount)}</b></li>`).join('');
+    return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedTotal())}</b><button class="btn sm" data-a="fxedit">تعديل</button></div>
+      ${rows ? `<div class="plan"><ul>${rows}</ul></div>` : '<p class="muted">مفيش بنود.</p>'}
+      <p class="muted" style="margin:6px 0 0">من غير إعلانات (الإعلانات بتتكتب كل شهر في التقرير). عشان تغيّر رقم أو تضيف بند، دوس "تعديل".</p>${ownNote}</div>`;
+  }
+  const rows = S.fixed.map((f) => `<div class="row fx-row" data-fxrow="${f.id}"><input class="grow" style="min-width:0;width:auto" data-fxn value="${esc(f.name)}" aria-label="البند">
+      <input type="number" min="0" step="any" data-fxa value="${+f.amount}" style="width:84px;flex:none" aria-label="المبلغ">
+      <label style="white-space:nowrap;flex:none;font-size:13px;display:flex;align-items:center;gap:4px"><input type="checkbox" data-fxd style="width:18px;height:18px;margin:0"> شيل</label></div>`).join('');
+  return `<div class="card" id="fxCard"><div class="row"><b class="grow">تعديل المصاريف الثابتة</b></div>
+    <p class="muted" style="margin:4px 0 8px">غيّر اللي عايزه، ومفيش حاجة هتتحفظ غير لما تدوس "احفظ".</p>
+    ${rows}
+    <div class="row fx-row"><input class="grow" style="min-width:0;width:auto" data-fxnew-n placeholder="بند جديد (مثلًا: إيجار)"><input data-fxnew-a type="number" min="0" step="any" placeholder="المبلغ" style="width:84px;flex:none"></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-a="fxsave">احفظ</button><button class="btn" data-a="fxcancel">إلغاء</button></div>
+    <p class="muted" style="margin:6px 0 0">الشهور اللي فاتت بتفضل على الرقم القديم، والتغيير بيبدأ من الشهر ده.</p>${ownNote}</div>`;
 }
 // ربح الشهر: بيتحسب لوحده من الأوردرات، حتى لو مفيش مصروفات متسجلة
 function profitCard(k) {
@@ -2113,17 +2120,28 @@ document.addEventListener('click', (e) => {
       if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
       addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
     }
-    case 'addfixed': run(async () => {
-      const name = $('#fxName').value.trim(), amount = +$('#fxAmt').value || 0;
-      if (!name) { toast('اكتب اسم البند'); $('#fxName').focus(); return; }
-      if (amount) await pinPastMonths();
-      await API.saveFixed({ name, amount, sort: 99 }); await reload(); toast('اتضاف');
-    }); break;
-    case 'delfixed': {
-      const f = S.fixed.find((x) => x.id == id); if (!f) break;
-      ask(`تشيل "${f.name}"؟`, `هيتشال ${fmt(f.amount)} من المصاريف الثابتة من الشهر ده. الشهور اللي فاتت بتفضل زي ما هي.`, 'شيله', () => run(async () => {
-        if (+f.amount) await pinPastMonths();
-        await API.delFixed(f.id); await reload(); toast('اتشال');
+    case 'fxedit': S.fxEdit = true; render(); break;
+    case 'fxcancel': S.fxEdit = false; render(); break;
+    case 'fxsave': {
+      const card = $('#fxCard'); if (!card) break;
+      const ch = []; let bad = '';
+      card.querySelectorAll('[data-fxrow]').forEach((r) => {
+        const f = S.fixed.find((x) => x.id == r.dataset.fxrow); if (!f) return;
+        const name = r.querySelector('[data-fxn]').value.trim(), amount = +r.querySelector('[data-fxa]').value || 0;
+        if (r.querySelector('[data-fxd]').checked) ch.push({ del: f, line: `هيتشال: ${esc(f.name)} (${fmt(f.amount)})` });
+        else if (!name) bad = 'فيه بند من غير اسم';
+        else if (name !== f.name || amount !== +f.amount) ch.push({ row: { ...f, name, amount }, line: `${esc(f.name)}: ${fmt(f.amount)} ← ${name !== f.name ? esc(name) + ' ' : ''}${fmt(amount)}` });
+      });
+      const nn = card.querySelector('[data-fxnew-n]').value.trim(), na = +card.querySelector('[data-fxnew-a]').value || 0;
+      if (nn) ch.push({ row: { name: nn, amount: na, sort: 99 }, line: `بند جديد: ${esc(nn)} ${fmt(na)}` });
+      else if (na) bad = 'اكتب اسم البند الجديد';
+      if (bad) { toast(bad); break; }
+      if (!ch.length) { S.fxEdit = false; render(); toast('مفيش تغيير'); break; }
+      const after = fixedTotal() + ch.reduce((a, c) => a + (c.del ? -(+c.del.amount || 0) : (+c.row.amount || 0) - (c.row.id ? +S.fixed.find((x) => x.id === c.row.id).amount || 0 : 0)), 0);
+      ask('تحفظ التعديلات دي؟', ch.map((c) => c.line).join('<br>') + `<br><br>المجموع: ${fmt(fixedTotal())} ← <b>${fmt(after)}</b> في الشهر. الشهور اللي فاتت بتفضل على القديم.`, 'احفظ', () => run(async () => {
+        await pinPastMonths();
+        for (const c of ch) { if (c.del) await API.delFixed(c.del.id); else await API.saveFixed(c.row); }
+        S.fxEdit = false; await reload(); toast('اتحفظ ✓');
       }));
       break;
     }
@@ -2172,15 +2190,6 @@ document.addEventListener('change', (e) => {
   if (t.closest('#eform') && t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); calcExp(); }
   if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); render(); toast('اتحفظ'); });
   if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); });
-  if (t.dataset.fx) run(async () => {
-    const f = S.fixed.find((x) => x.id == t.dataset.fx); if (!f) return;
-    const v = t.dataset.fxf === 'amount' ? (t.value === '' ? 0 : +t.value) : t.value.trim();
-    if (t.dataset.fxf === 'name' && !v) { t.value = f.name; return; }
-    if (v === (t.dataset.fxf === 'amount' ? +f.amount : f.name)) return;
-    if (t.dataset.fxf === 'amount') await pinPastMonths();
-    Object.assign(f, await API.saveFixed({ ...f, [t.dataset.fxf]: v }));
-    await reload(); toast('اتحفظ');
-  });
   if (t.dataset.m) run(async () => {
     const k = t.dataset.m, f = t.dataset.mf, cur = S.months[k] || { month: k + '-01', ads: 0, other: 0 };
     const row = { month: k + '-01', fixed: cur.fixed ?? null, ads: +cur.ads || 0, other: +cur.other || 0, [f]: t.value === '' ? null : +t.value };

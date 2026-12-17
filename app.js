@@ -709,7 +709,7 @@ function vHome() {
   const orders = S.orders.length
     ? `<h2>آخر الأوردرات</h2><div class="ogrid">${S.orders.slice(0, 4).map(orderCard).join('')}</div>`
     : '';
-  return `${setup}${shelf}${needCard}${stats}${week}${orders}${logCard}`;
+  return `${setup}${sheetTodoCard(false)}${shelf}${needCard}${stats}${week}${orders}${logCard}`;
 }
 
 function holderTotals() {
@@ -1189,6 +1189,7 @@ function vExpenses() {
   return `<div class="row"><button class="btn primary" data-a="newexp">+ مصروف</button><span class="grow"></span>
     <select id="emonth" style="width:auto">${months.map((m) => `<option value="${m}" ${m === k ? 'selected' : ''}>${mfmt.format(mDate(m))}</option>`).join('')}</select></div>
   ${monthCostCard(k)}
+  ${sheetTodoCard(false)}
   ${fixedCard(k)}
   <h2 style="margin-top:14px">اللي سجلته بإيدك <small>${list.length ? list.length + ' مصروف' : 'لسه ماسجلتش حاجة الشهر ده'}</small></h2>
   <div class="metrics">
@@ -1498,11 +1499,42 @@ async function importSheet(file) {
 }
 
 // ---------- الإعدادات ----------
+// ---------- محتاج يتعدّل في الشيت ----------
+// أي حاجة اتغيّرت في الإدارة بعد آخر شيت اترفع، والشيت كمان فيه نفس الرقم: لازم تتغيّر هناك عشان مايحصلش تضارب.
+// القايمة بتتمسح لوحدها أول ما شيت جديد يترفع.
+const SHEET_SETTINGS = { 'سعر لتر الكحول': 'افتراضات ← سعر لتر الكحول', 'حجم الزجاجة': 'افتراضات ← حجم الزجاجة (مل)', 'مكونات الزجاجة': 'افتراضات ← مكونات الزجاجة (استيكر، بخاخ، قزاز، كرتونة، غطا، تعبئة)', 'تغليف الشحن': 'افتراضات ← تغليف الشحن', 'مكونات التستر': 'التسترات ← مدخلات التستر' };
+function sheetTodo() {
+  const L = (S.sheets || [])[0]; if (!L) return [];
+  const since = new Date(L.at).getTime(), out = [];
+  for (const l of S.log || []) {
+    if (new Date(l.at).getTime() <= since) continue;
+    const note = String(l.note || '');
+    if (l.what === 'product' && /سعر جرام الزيت|جرامات الزيت/.test(note)) {
+      const p = prod(l.product_id), name = p ? (origOf(p) || p.title) : 'عطر';
+      const where = [/سعر جرام الزيت/.test(note) ? 'عمود C (سعر جرام الزيت)' : '', /جرامات الزيت/.test(note) ? 'عمود D (التركيز %: الجرامات = التركيز × 50 ÷ 100)' : ''].filter(Boolean).join(' و');
+      out.push({ l, t: `<bdi>${esc(p?.title || name)}</bdi>: ${esc(note.split(' · ').filter((x) => /الزيت/.test(x)).join(' · '))}`, where: `العطور ← صف <bdi>${esc(name)}</bdi> ← ${where}` });
+    } else if (l.what === 'setting' && /^(مصروف ثابت|اتشال مصروف ثابت)/.test(note)) {
+      out.push({ l, t: esc(note), where: 'افتراضات ← مصاريف الشهر (وتأكد إن الإجمالي = إجمالي الإدارة)' });
+    } else if (l.what === 'setting') {
+      const k = Object.keys(SHEET_SETTINGS).find((x) => note.startsWith(x));
+      if (k) out.push({ l, t: esc(note), where: SHEET_SETTINGS[k] });
+    }
+  }
+  return out;
+}
+function sheetTodoCard(full) {
+  const td = sheetTodo(); if (!td.length) return '';
+  if (!full) return `<div class="card low"><b>⚠️ فيه ${td.length} تعديل في الإدارة لسه ماتعملش في الشيت.</b> غيّره في الإكسيل عشان الشيت والإدارة يفضلوا زي بعض. <a href="#" data-a="tab" data-v="settings">شوف إيه هو</a></div>`;
+  return `<div class="card low"><b>⚠️ محتاج يتعدّل في الشيت (${td.length})</b>
+    <p class="muted" style="margin:4px 0 8px">اتغيّروا في الإدارة بعد آخر شيت اترفع. غيّرهم في الإكسيل وارفعه، والقايمة دي هتختفي لوحدها.</p>
+    <ul class="vers">${td.map((x) => `<li>${x.t}<div class="p-sub">في الشيت: ${x.where} · ${esc(who(x.l.by_email))} · ${dayLabel(x.l.at)}</div></li>`).join('')}</ul></div>`;
+}
 function vSettings() {
-  const rows = (S.settingsRows || []).map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
+  const rows = (S.settingsRows || []).filter((s) => !(s.key === 'fixed_default' && S.fixed)).map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
   const L = (S.sheets || [])[0];
   const when = (d) => `${dayLabel(d)} ${tfmt.format(new Date(d))}`;
   return `<h2>شيت التسعير</h2>
+  ${sheetTodoCard(true)}
   <div class="card form">
     ${L ? `<div class="row"><div class="grow"><b>آخر نسخة:</b> <bdi>${esc(L.name)}</bdi><div class="p-sub">رفعها ${esc(who(L.by_email))} · ${when(L.at)}${L.changes ? ' · ' + esc(L.changes) : ''}</div></div>
       <button class="btn" data-a="sheetdl" data-id="${L.id}">نزّل آخر نسخة</button></div>`
@@ -2141,7 +2173,8 @@ document.addEventListener('click', (e) => {
       ask('تحفظ التعديلات دي؟', ch.map((c) => c.line).join('<br>') + `<br><br>المجموع: ${fmt(fixedTotal())} ← <b>${fmt(after)}</b> في الشهر. الشهور اللي فاتت بتفضل على القديم.`, 'احفظ', () => run(async () => {
         await pinPastMonths();
         for (const c of ch) { if (c.del) await API.delFixed(c.del.id); else await API.saveFixed(c.row); }
-        S.fxEdit = false; await reload(); toast('اتحفظ ✓');
+        S.fxEdit = false; await reload();
+        openModal('<h3>اتحفظ ✓</h3><p>غيّر نفس الرقم في الشيت كمان عشان مايحصلش تضارب:<br><b>افتراضات ← مصاريف الشهر</b></p><p class="muted">لحد ما تعمل كده، هيفضل ظاهر في "محتاج يتعدّل في الشيت" في الإعدادات.</p><div class="row"><span class="grow"></span><button class="btn primary" data-a="close">تمام</button></div>');
       }));
       break;
     }
@@ -2188,7 +2221,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'emonth') { S.emonth = t.value; render(); }
   if (t.id === 'sheetFile' && t.files?.[0]) { const f = t.files[0]; t.value = ''; importSheet(f); }
   if (t.closest('#eform') && t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); calcExp(); }
-  if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); render(); toast('اتحفظ'); });
+  if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); await reload(); toast(/oil_(g|price)/.test(t.dataset.f) ? 'اتحفظ · غيّره في الشيت كمان (صفحة العطور)' : 'اتحفظ'); });
   if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); });
   if (t.dataset.m) run(async () => {
     const k = t.dataset.m, f = t.dataset.mf, cur = S.months[k] || { month: k + '-01', ads: 0, other: 0 };

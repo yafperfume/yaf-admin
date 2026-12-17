@@ -38,7 +38,10 @@ const S = {
 const set = (k, d) => (S.settings[k] ?? d);
 
 // ---------- cost (same formula as the sheet) ----------
+const priceOf = (p, k) => (k === 'tester' ? p.tester_price : k === 'tola' ? p.tola_price : p.bottle_price) || 0;
+const KIND_AR = { bottle: 'زجاجة', tester: 'تستر', tola: 'تولة' };
 function cost(p, kind) {
+  if (kind === 'tola') return (p.oil_price ?? 0) * set('tola_g', 6) + set('tola_parts', 25); // تولة مسك 6 مل: مسك خالص + القزازة
   if (kind !== 'tester' && p.cost_manual != null && p.cost_manual !== '') return +p.cost_manual; // مكتوبة بإيد في الشيت
   const ml = set('bottle_ml', 50), g = p.oil_g ?? 15;
   const liquid = (p.oil_price ?? 0) * g + Math.ceil((ml - g) * set('alcohol_l', 222) / 1000);
@@ -153,7 +156,7 @@ function demoApi() {
       ['order_pack', 2, 'تغليف الشحن لكل أوردر'], ['fixed_default', 7948, 'المصاريف الثابتة الافتراضية للشهر'],
       ['alcohol_l', 222, 'سعر لتر الكحول'], ['bottle_ml', 50, 'حجم الزجاجة (مل)'],
       ['parts', 138, 'مكونات الزجاجة'], ['tester_ml', 10, 'حجم التستر (مل)'],
-      ['tester_parts', 23, 'مكونات التستر — تقدير'], ['oil_on_plus', 1, 'زرار + على "عندنا" يخصم زيت (1 = أيوه، 0 = لأ)'],
+      ['tester_parts', 23, 'مكونات التستر — تقدير'], ['tola_g', 6, 'جرامات المسك في التولة'], ['tola_parts', 25, 'قزازة التولة (مع البخاخ)'], ['oil_on_plus', 1, 'زرار + على "عندنا" يخصم زيت (1 = أيوه، 0 = لأ)'],
     ].map(([key, value, label]) => ({ key, value, label })),
     months: [], orders: [], log: [], seq: 1, purchases: [], pseq: 1, sheets: [], fseq: 6,
     fixed: [['قسط القرض', 2610], ['اشتراك Claude', 1200], ['المصور', 2000], ['الدومين (1000 في السنة)', 83], ['Shopify', 63]].map(([name, amount], i) => ({ id: i + 1, name, amount, sort: i + 1 })),
@@ -164,7 +167,7 @@ function demoApi() {
   const sv = (k) => D.settings.find((s) => s.key === k).value;
   const log = (product_id, what, delta, note, at) => D.log.unshift({ at: at || new Date().toISOString(), by_email: ME, product_id, what, delta, note });
   const SRC = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', cost_out: 'خرج بسعر التكلفة', quick: 'بيع سريع', other: 'تاني' };
-  const label = (o) => `${o.number || '#' + o.id} (${SRC[o.source] || 'تاني'}${o.customer ? ' · ' + o.customer : ''}): ${o.order_items.map((i) => i.title + (i.kind === 'tester' ? ' تستر' : '') + ' ×' + i.qty).join('، ')} · ${Math.round(o.total)} ج`;
+  const label = (o) => `${o.number || '#' + o.id} (${SRC[o.source] || 'تاني'}${o.customer ? ' · ' + o.customer : ''}): ${o.order_items.map((i) => i.title + (i.kind === 'tester' ? ' تستر' : i.kind === 'tola' ? ' تولة' : '') + ' ×' + i.qty).join('، ')} · ${Math.round(o.total)} ج`;
   const apply = (o, sign) => {
     const ids = [];
     for (const it of o.order_items) {
@@ -182,7 +185,7 @@ function demoApi() {
       order_items: (p.items || []).map((it) => {
         const pr = P(it.product_id);
         return { product_id: it.product_id, title: it.title || pr?.title, kind: it.kind || 'bottle', qty: +it.qty || 1,
-          unit_price: it.unit_price ?? (it.kind === 'tester' ? pr.tester_price : pr.bottle_price), unit_cost: pr ? cost(pr, it.kind) : 0 };
+          unit_price: it.unit_price ?? priceOf(pr, it.kind), unit_cost: pr ? cost(pr, it.kind) : 0 };
       }),
     };
     o.subtotal = o.order_items.reduce((a, i) => a + i.qty * i.unit_price, 0);
@@ -427,10 +430,10 @@ function todaySummary() {
   for (const o of S.orders) {
     if (!OUT(o.status) || new Date(o.created_at) < t0) continue;
     const k = o.source === 'shopify' ? 'الموقع' : who(o.created_by);
-    const x = (by[k] ||= { b: 0, t: 0 });
-    for (const it of o.items) x[it.kind === 'tester' ? 't' : 'b'] += it.qty;
+    const x = (by[k] ||= { b: 0, t: 0, l: 0 });
+    for (const it of o.items) x[it.kind === 'tester' ? 't' : it.kind === 'tola' ? 'l' : 'b'] += it.qty;
   }
-  const parts = Object.entries(by).map(([k, x]) => `<b>${esc(k)}</b> باع ${x.b} زجاجة${x.t ? ` و${x.t} تستر` : ''}`);
+  const parts = Object.entries(by).map(([k, x]) => `<b>${esc(k)}</b> باع ${x.b} زجاجة${x.t ? ` و${x.t} تستر` : ''}${x.l ? ` و${x.l} تولة` : ''}`);
   // مين ضاف كام زجاجة النهارده
   const add = {};
   for (const l of S.log) if (l.what === 'have' && +l.delta > 0 && new Date(l.at) >= t0) { const k = who(l.by_email); add[k] = (add[k] || 0) + +l.delta; }
@@ -586,14 +589,14 @@ function planCount() { const w = weekPlan(); return w.length + chances(new Set(w
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
   const out = os.filter((o) => OUT(o.status));
-  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0 };
+  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, tolas: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0 };
   for (const o of out) {
     r.discount += +o.discount || 0;
     r.freeShip += netShip(o); // تكلفة الشحن المسجلة على كل أوردر، ناقص اللي العميل دفعه للشحن
     r.cogs += set('order_pack', 2);
     if (o.status === 'sent') r.pending++;
     for (const it of o.items) {
-      r.pieces += it.qty; r[it.kind === 'tester' ? 'testers' : 'bottles'] += it.qty; if (it.kind === 'tester' && +it.unit_price === 0) r.gifts += it.qty;
+      r.pieces += it.qty; r[it.kind === 'tester' ? 'testers' : it.kind === 'tola' ? 'tolas' : 'bottles'] += it.qty; if (it.kind === 'tester' && +it.unit_price === 0) r.gifts += it.qty;
       r.revenue += it.qty * it.unit_price; r.cogs += it.qty * it.unit_cost;
     }
   }
@@ -897,7 +900,7 @@ function phoneBits(o) {
 }
 function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
-    return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind === 'tester' ? ' <span class="pill">تستر</span>' : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
+    return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind !== 'bottle' ? ` <span class="pill">${KIND_AR[i.kind] || i.kind}</span>` : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
   const ps = pStatus(o.id);
   const seg = ['sent', 'delivered', 'refused', 'cancelled'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
@@ -992,7 +995,7 @@ function pkFilter(row, term) {
 function orderForm(edit = null) {
   const opts = S.products.map((p) => `<option value="${p.id}">${optName(p)}</option>`).join('');
   const row = `<div class="item-row"><div class="pk"><input data-i="pq" type="search" placeholder="اكتب اسم العطر…" autocomplete="off" aria-label="العطر"><div class="pk-list" hidden></div><div class="pk-avail" hidden></div><select data-i="p" class="pk-sel"><option value=""></option>${opts}</select></div>
-    <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option></select>
+    <select data-i="k"><option value="bottle">زجاجة</option><option value="tester">تستر</option><option value="tola">تولة 6 مل</option></select>
     <input data-i="q" type="number" min="1" value="1" aria-label="العدد">
     <input data-i="u" type="number" min="0" placeholder="السعر" aria-label="السعر">
     <button type="button" data-a="rmrow" aria-label="شيل">×</button></div>`;
@@ -1082,9 +1085,12 @@ function calcForm() {
   const atCost = f.elements.source ? f.elements.source.value === 'cost_out' : false; // خرج بسعر التكلفة: السعر = التكلفة
   let sub = 0;
   f.querySelectorAll('.item-row').forEach((r) => {
-    const p = prod(r.querySelector('[data-i=p]').value), k = r.querySelector('[data-i=k]').value;
+    const p = prod(r.querySelector('[data-i=p]').value), ks = r.querySelector('[data-i=k]');
+    // التولة للمسكات بس (اللي ليها تولة 6 مل على Shopify)
+    const to = ks.querySelector('option[value=tola]'); if (to) { to.hidden = to.disabled = !(p && p.tola_variant); if (to.disabled && ks.value === 'tola') ks.value = 'bottle'; }
+    const k = ks.value;
     const u = r.querySelector('[data-i=u]');
-    if (p && !u.dataset.touched) u.value = atCost ? Math.round(cost(p, k)) : (k === 'tester' ? p.tester_price : p.bottle_price);
+    if (p && !u.dataset.touched) u.value = atCost ? Math.round(cost(p, k)) : priceOf(p, k);
     sub += (+u.value || 0) * (+r.querySelector('[data-i=q]').value || 0);
   });
   // العرض: الخصم بيتملي لوحده (لو ماكتبتش رقم بإيدك)، والتستر الهدية من 4 زجاجات
@@ -1143,7 +1149,7 @@ function vReport() {
   </table></div>
   <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
   <b>ليه المشتريات (زيت وخامات) مش بتتخصم من صافي الربح؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تكلفة البضاعة" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الكاش في الشهر ده"</b> تحت.</p>
-  <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
+  <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر${st.tolas ? ' · ' + st.tolas + ' تولة' : ''} · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
     <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
     <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن علينا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
@@ -1210,7 +1216,7 @@ function monthCostCard(k) {
   return `<h2 style="margin-top:12px">مصروفات ${esc(mfmt.format(mDate(k)))} <small>بتتحسب لوحدها</small></h2>
   <div class="metrics">
     <div class="m"><p>إجمالي المصروفات</p><b>${money(total)}</b><small>كل اللي تحت</small></div>
-    <div class="m"><p>تكلفة اللي اتباع</p><b>${money(st.cogs)}</b><small>${st.bottles} زجاجة${st.testers ? ' + ' + st.testers + ' تستر' : ''} + تغليف</small></div>
+    <div class="m"><p>تكلفة اللي اتباع</p><b>${money(st.cogs)}</b><small>${st.bottles} زجاجة${st.testers ? ' + ' + st.testers + ' تستر' : ''}${st.tolas ? ' + ' + st.tolas + ' تولة' : ''} + تغليف</small></div>
     <div class="m"><p>شحن علينا</p><b>${money(st.freeShip)}</b><small>${st.refusedShip ? 'منها ' + fmt(st.refusedShip) + ' أوردرات رفض' : 'بعد اللي العميل دفعه'}</small></div>
     <div class="m"><p>ثابتة + إعلانات</p><b>${money(fixAds)}</b><small>ثابتة ${fmt(st.fixed)} · إعلانات ${fmt(st.ads)}</small></div>
     <div class="m"><p>مصاريف تانية</p><b>${money(st.other)}</b><small>من التقرير + المسجلة</small></div>
@@ -1243,7 +1249,7 @@ function profitCard(k) {
   const st = monthStats(k);
   if (!st.orders) return '<div class="card"><b>ربح الشهر</b><p class="muted" style="margin:6px 0 0">لسه مفيش بيع الشهر ده. أول ما أوردر يتسجل، الربح بيتحسب لوحده.</p></div>';
   return `<div class="card profit"><div class="row"><b class="grow">ربح الشهر</b><button class="btn sm" data-tab="report">التفاصيل في التقرير</button></div>
-    <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers - st.gifts ? ' و' + (st.testers - st.gifts) + ' تستر' : ''} بسعر البيع${st.discount ? ' بعد الخصم' : ''}${st.gifts ? ' <span class="muted">(+ ' + st.gifts + ' تستر هدية ببلاش)</span>' : ''}</span><b>${money(st.revenue - st.discount)}</b></div>${st.pending ? '<p class="muted" style="margin:0">منهم ' + st.pending + ' أوردر لسه "اتبعت" ومااستلمش، ومحسوبين كأنهم اتباعوا. لو رفضوا، اعملهم رفض.</p>' : ''}
+    <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers - st.gifts ? ' و' + (st.testers - st.gifts) + ' تستر' : ''}${st.tolas ? ' و' + st.tolas + ' تولة' : ''} بسعر البيع${st.discount ? ' بعد الخصم' : ''}${st.gifts ? ' <span class="muted">(+ ' + st.gifts + ' تستر هدية ببلاش)</span>' : ''}</span><b>${money(st.revenue - st.discount)}</b></div>${st.pending ? '<p class="muted" style="margin:0">منهم ' + st.pending + ' أوردر لسه "اتبعت" ومااستلمش، ومحسوبين كأنهم اتباعوا. لو رفضوا، اعملهم رفض.</p>' : ''}
     <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، و${set('order_pack', 2)} ج تغليف لكل أوردر)</span><b>${money(st.cogs)}</b></div>
     <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
     <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
@@ -1494,6 +1500,7 @@ async function importSheet(file) {
       if (added) parts.push(`${added} عطر جديد نزل المخزون`);
       if (addErr) parts.push(`مقدرتش أضيف ${d.add.length} عطر على المخزون (${addErr})، فاتحفظوا في قايمة الشيت زي الأول`);
       toast(parts.length ? parts.join('، ') + '. والملف اتحفظ كآخر نسخة.' : 'الملف اتحفظ كآخر نسخة.');
+      if (r || added) setTimeout(() => autoCosts(), 2500);
     });
   } catch (e) { toast('مشكلة في الشيت: ' + e.message); }
 }
@@ -1547,6 +1554,8 @@ function vSettings() {
   <div class="card form">
     <div class="row"><button class="btn" data-a="shop" data-v="test">اختبار الاتصال</button><button class="btn primary" data-a="shop" data-v="sync">مزامنة العطور من Shopify</button></div>
     <div class="row"><button class="btn" data-a="shop" data-v="webhooks">تجهيز نزول الأوردرات (مرة واحدة)</button><button class="btn" data-a="shop" data-v="push">ابعت كل الأعداد لـ Shopify</button></div>
+    <div class="row"><button class="btn" data-a="shop" data-v="costs">حدّث التكلفة في Shopify</button></div>
+    <p class="muted" style="margin:0">التكلفة (Cost per item) بتتحدّث لوحدها بعد رفع الشيت أو تعديل الزيت. الزرار ده لو عايز تحدّثها بإيدك.</p>
     <div class="row"><button class="btn danger" data-a="shop" data-v="track">شغّل تتبع المخزون على Shopify</button></div>
     <p class="muted" style="margin:0">قبل "شغّل التتبع": اكتب الأعداد الحقيقية في المخزون. بعده، أي عطر يوصل 0 بيبقى Out of Stock على الموقع لوحده. التستر مش متتبع.</p>
     <p id="shopOut" class="muted" style="margin:0;white-space:pre-wrap">${esc(S.syncMsg || '')}</p>
@@ -2004,8 +2013,22 @@ function chatToPending() {
   }
   S._chat = null; closeModal(); openReview();
 }
+function costMsg(r) {
+  let m = r.updated ? `التكلفة اتحدّثت في Shopify لـ ${r.updated} منتج (${r.variants} سعر).` : 'التكلفة في Shopify مظبوطة، مفيش حاجة اتغيرت.';
+  if (r.skipped?.length) m += `\nمالهمش سعر زيت: ${r.skipped.join('، ')}`;
+  if (r.errors?.length) m += '\nفيه غلط:\n' + r.errors.join('\n');
+  return m;
+}
+// بعد رفع الشيت أو تعديل الزيت: التكلفة في Shopify تتحدّث لوحدها (من غير ما توقف الشغل)
+async function autoCosts(ids) {
+  if (DEMO) return;
+  try {
+    const r = await API.shop('costs', ids);
+    if (r.updated || r.errors?.length) toast(costMsg(r).split('\n')[0] + (r.errors?.length ? ` · ${r.errors.length} غلط (شوف السجل)` : ''));
+  } catch (e) { toast('مقدرتش أحدّث التكلفة في Shopify: ' + e.message); }
+}
 async function shopAction(v) {
-  const labels = { test: 'اختبار الاتصال', sync: 'المزامنة', webhooks: 'تجهيز الأوردرات', push: 'بعت الأعداد', track: 'تشغيل التتبع' };
+  const labels = { test: 'اختبار الاتصال', sync: 'المزامنة', webhooks: 'تجهيز الأوردرات', push: 'بعت الأعداد', track: 'تشغيل التتبع', costs: 'تحديث التكلفة' };
   const go = async () => {
     setSync('busy'); const out = $('#shopOut'); if (out) out.textContent = labels[v] + '...';
     try {
@@ -2015,6 +2038,7 @@ async function shopAction(v) {
       if (v === 'sync') msg = `اتجاب ${r.products} عطر، و${r.matched} اتربط ببيانات الزيت من الشيت${r.gone ? `، و${r.gone} اتشال من Shopify` : ''}.`;
       if (v === 'webhooks') msg = r.webhooks.join('\n');
       if (v === 'push') msg = `اتبعت ${r.pushed} عطر.` + (r.errors.length ? '\n' + r.errors.join('\n') : '');
+      if (v === 'costs') msg = costMsg(r);
       if (v === 'track') msg = `التتبع اشتغل على ${r.tracked} عطر.` + (r.errors.length ? '\n' + r.errors.join('\n') : '');
       setSync(r.errors?.length ? 'err' : 'ok', msg);
       if (v === 'sync' || v === 'track') await reload(); else render();
@@ -2203,7 +2227,7 @@ document.addEventListener('input', (e) => {
   if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
   if (t.dataset.i === 'q') {
     const r = t.closest('.item-row'), pr = prod(r.querySelector('[data-i=p]').value);
-    if (pr && r.querySelector('[data-i=k]').value !== 'tester') { const a = availOf(pr); if (+t.value > a) t.value = Math.max(a, 1); }
+    if (pr && r.querySelector('[data-i=k]').value === 'bottle') { const a = availOf(pr); if (+t.value > a) t.value = Math.max(a, 1); }
   }
   if (t.closest('#oform')) { if (t.dataset.i === 'u' || t.name === 'discount') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
@@ -2221,7 +2245,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'emonth') { S.emonth = t.value; render(); }
   if (t.id === 'sheetFile' && t.files?.[0]) { const f = t.files[0]; t.value = ''; importSheet(f); }
   if (t.closest('#eform') && t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); calcExp(); }
-  if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); await reload(); toast(/oil_(g|price)/.test(t.dataset.f) ? 'اتحفظ · غيّره في الشيت كمان (صفحة العطور)' : 'اتحفظ'); });
+  if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); await reload(); toast(/oil_(g|price)/.test(t.dataset.f) ? 'اتحفظ · غيّره في الشيت كمان (صفحة العطور)' : 'اتحفظ'); if (/oil_(g|price)|cost_manual/.test(t.dataset.f)) setTimeout(() => autoCosts([t.dataset.id]), 2500); });
   if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); });
   if (t.dataset.m) run(async () => {
     const k = t.dataset.m, f = t.dataset.mf, cur = S.months[k] || { month: k + '-01', ads: 0, other: 0 };
@@ -2255,11 +2279,11 @@ document.addEventListener('submit', (e) => {
   if (!$('#giftBox').hidden && f.elements.gift.value) items.push({ product_id: f.elements.gift.value, kind: 'tester', qty: 1, unit_price: 0 });
   // الحالة لافتة بس — كل العطور بتتباع عادي. القيد الوحيد هو المتاح في المخزون.
   const need = {};
-  items.forEach((i) => { if (i.kind !== 'tester') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
+  items.forEach((i) => { if (i.kind === 'bottle') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
   let stockErr = '';
   const editId = f.dataset.id ? +f.dataset.id : null, old = editId ? S.orders.find((x) => x.id === editId) : null;
   const back = {}; // اللي هيرجع للمخزون لما الأوردر القديم يتشال
-  if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind !== 'tester' && i.product_id) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
+  if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind === 'bottle' && i.product_id) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
   const willOut = OUT(f.elements.status.value);
   for (const [pid, n] of Object.entries(need)) {
     if (!willOut) break;

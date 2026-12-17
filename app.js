@@ -11,7 +11,7 @@ const LINK_ERROR = HASH.get('error_code') || HASH.get('error') || null;
 // الفلتر اللي جاي من لينك (?tab=stock&f=need) — عشان الريفريش يفضل على نفس الفلتر
 const QS = new URLSearchParams(location.search);
 const VIEWS = ['home', 'stock', 'orders', 'expenses', 'report', 'settings'];
-const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted'];
+const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted', 'web'];
 const INIT_VIEW = VIEWS.includes(QS.get('tab')) ? QS.get('tab') : (FILTERS.includes(QS.get('f')) ? 'stock' : 'home');
 const INIT_FILTER = FILTERS.includes(QS.get('f')) ? QS.get('f') : 'all';
 
@@ -76,7 +76,7 @@ function supaApi() {
     },
     async load() {
       const since = new Date(); since.setMonth(since.getMonth() - 13); since.setDate(1);
-      const [p, st, mo, o, lg, mb, pu, sh, hd, cn] = await Promise.all([
+      const [p, st, mo, o, lg, mb, pu, sh, hd, cn, fx] = await Promise.all([
         sb.from('products').select('*').order('title'),
         sb.from('settings').select('*'),
         sb.from('months').select('*'),
@@ -87,10 +87,16 @@ function supaApi() {
         sb.from('sheet_files').select('*').order('at', { ascending: false }).limit(15),
         sb.from('holdings').select('*').gt('qty', 0),
         sb.from('stock_log').select('product_id').in('what', ['have', 'count']).limit(4000),
+        sb.from('fixed_costs').select('*').order('sort').order('id'),
       ]);
       return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh), holdings: hd.error ? [] : hd.data,
-        counted: cn.error ? [] : [...new Set((cn.data || []).map((r) => r.product_id))] };
+        counted: cn.error ? [] : [...new Set((cn.data || []).map((r) => r.product_id))], fixed: fx.error ? null : fx.data };
     },
+    async saveFixed(row) {
+      if (row.id) return ok(await sb.from('fixed_costs').update({ name: row.name, amount: row.amount, updated_at: new Date().toISOString() }).eq('id', row.id).select().single());
+      return ok(await sb.from('fixed_costs').insert({ name: row.name, amount: row.amount, sort: row.sort || 99 }).select().single());
+    },
+    async delFixed(id) { ok(await sb.from('fixed_costs').delete().eq('id', id)); },
     rpc: async (fn, args) => ok(await sb.rpc(fn, args)),
     async update(table, id, fields) { return ok(await sb.from(table).update(fields).eq('id', id).select().single()); },
     async addProducts(rows) { return ok(await sb.from('products').insert(rows).select()); },
@@ -149,7 +155,8 @@ function demoApi() {
       ['parts', 138, 'مكونات الزجاجة'], ['tester_ml', 10, 'حجم التستر (مل)'],
       ['tester_parts', 23, 'مكونات التستر — تقدير'], ['oil_on_plus', 1, 'زرار + على "عندنا" يخصم زيت (1 = أيوه، 0 = لأ)'],
     ].map(([key, value, label]) => ({ key, value, label })),
-    months: [], orders: [], log: [], seq: 1, purchases: [], pseq: 1, sheets: [],
+    months: [], orders: [], log: [], seq: 1, purchases: [], pseq: 1, sheets: [], fseq: 6,
+    fixed: [['قسط القرض', 2610], ['اشتراك Claude', 1200], ['المصور', 2000], ['الدومين (1000 في السنة)', 83], ['Shopify', 63]].map(([name, amount], i) => ({ id: i + 1, name, amount, sort: i + 1 })),
     members: [{ email: 'owner@demo', name: 'إنت' }, { email: 'omar@demo', name: 'عمر' }, { email: 'yousef@demo', name: 'يوسف' }],
   };
   let ME = 'owner@demo';
@@ -244,7 +251,7 @@ function demoApi() {
       log(null, 'sheet', null, `رفع نسخة جديدة من شيت التسعير: ${file.name}${meta.changes ? ' · ' + meta.changes : ''}`);
     },
     async sheetUrl(f) { return f.path; },
-    load: () => wait({ counted: D.products.filter((p) => p.have > 0).map((p) => p.id), products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })) }),
+    load: () => wait({ counted: D.products.filter((p) => p.have > 0).map((p) => p.id), products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })), fixed: D.fixed.map((f) => ({ ...f })) }),
     async rpc(fn, a) {
       let r;
       if (fn === 'adjust_have') {
@@ -299,6 +306,13 @@ function demoApi() {
       if (parts.length) log(id, 'product', null, parts.join(' · '));
       Object.assign(p, f); return wait(p);
     },
+    async saveFixed(row) {
+      let f = row.id && D.fixed.find((x) => x.id === row.id);
+      if (f) { if (+f.amount !== +row.amount || f.name !== row.name) log(null, 'setting', null, `مصروف ثابت: ${f.name} ${f.amount} ← ${row.name} ${row.amount}`); Object.assign(f, { name: row.name, amount: row.amount }); }
+      else { f = { id: D.fseq++, name: row.name, amount: row.amount, sort: 99 }; D.fixed.push(f); log(null, 'setting', null, `مصروف ثابت جديد: ${f.name} ${f.amount}`); }
+      return wait({ ...f });
+    },
+    async delFixed(id) { const i = D.fixed.findIndex((x) => x.id === id); if (i >= 0) { log(null, 'setting', null, `اتشال مصروف ثابت: ${D.fixed[i].name}`); D.fixed.splice(i, 1); } },
     async saveSetting(k, v) { const s = D.settings.find((x) => x.key === k); if (s.value !== v) log(null, 'setting', null, `${s.label}: ${s.value} ← ${v}`); s.value = v; },
     async saveMonth(row) {
       const i = D.months.findIndex((m) => m.month === row.month); const old = D.months[i] || {};
@@ -331,6 +345,7 @@ async function reload() {
   S.log = d.log || [];
   S.purchases = d.purchases || [];
   S.sheets = d.sheets || [];
+  S.fixed = d.fixed; // null = الجدول مش موجود، نرجع للرقم الواحد
   S.members = Object.fromEntries((d.members || []).map((m) => [m.email.toLowerCase(), m.name]));
   S.counted = new Set(d.counted || []);
   S.hold = {};
@@ -467,6 +482,18 @@ const isArchived = (p) => p.shop_status === 'ARCHIVED'; // مؤرشف على ش�
 // مسودة أو مؤرشف: بضاعة موجودة وبتتحسب في المخزون، بس مش معروضة للبيع
 const notForSale = (p) => isDraft(p) || isArchived(p);
 const sellable = () => visible().filter((p) => !notForSale(p));
+// العطر ده متاح يتشري على الموقع؟ (null = متاح). o = الترتيب في الفلتر
+// مع التتبع: عندنا صفر = Sold out على الموقع. من غير تتبع: بيتباع حتى لو صفر، فبننبّه إنه هيقفل أول ما التتبع يشتغل
+function webOff(p) {
+  if (p.shop_status === 'GONE') return { o: 3, t: 'اتشال من Shopify' };
+  if (p.shop_status === 'LOCAL') return { o: 3, t: 'لسه مش على Shopify' };
+  if (isDraft(p)) return { o: 2, t: 'مسودة على Shopify · مش ظاهر' };
+  if (isArchived(p)) return { o: 2, t: 'مؤرشف على Shopify · مش ظاهر' };
+  if (p.tracked && !(p.have > 0)) return { o: 0, t: 'Sold out على الموقع' };
+  if (!p.tracked && !(p.have > 0)) return { o: 1, t: 'عندنا صفر · هيبقى Sold out لما التتبع يشتغل', soon: true };
+  return null;
+}
+const webPill = (p) => { const w = webOff(p); return w ? ` <span class="pill ${w.o === 0 ? 'bad' : 'warn'}">${w.t}</span>` : ''; };
 // «خرج بسعر التكلفة»: بيخصم من المخزون، بس مش بيعة ومش ربح
 const isCostOut = (o) => !!o && o.source === 'cost_out';
 const SOLD = (o) => OUT(o.status) && !isCostOut(o);
@@ -540,6 +567,21 @@ function orderMoney(o) {
   const sales = (+o.subtotal || 0) - (+o.discount || 0), cost = goods + pack + ship;
   return { sales, goods, pack, ship, cost, profit: sales - cost };
 }
+// المصاريف الثابتة: مجموع البنود (المصور، القرض، ...). لو مفيش بنود نرجع للرقم القديم
+const fixedItems = () => (S.fixed || []).filter((f) => +f.amount);
+const fixedTotal = () => (S.fixed ? S.fixed.reduce((a, f) => a + (+f.amount || 0), 0) : set('fixed_default', 0));
+const fixedLine = () => fixedItems().map((f) => `<bdi>${esc(f.name)}</bdi> ${fmt(f.amount)}`).join(' + ');
+// قبل ما بند ثابت يتغيّر: الشهور اللي فاتت (اللي فيها حركة) تتثبّت على المجموع القديم، فالتغيير يبدأ من الشهر ده
+async function pinPastMonths() {
+  const now = mKey(new Date()), old = fixedTotal();
+  const ks = new Set([...S.orders.map((o) => mKey(o.created_at)), ...(S.purchases || []).map((x) => mKey(x.at)), ...Object.keys(S.months)]);
+  for (const k of ks) {
+    if (k >= now || S.months[k]?.fixed != null) continue;
+    const cur = S.months[k] || {};
+    const row = { month: k + '-01', fixed: old, ads: +cur.ads || 0, other: +cur.other || 0 };
+    await API.saveMonth(row); S.months[k] = { ...cur, ...row };
+  }
+}
 function planCount() { const w = weekPlan(); return w.length + chances(new Set(w.map((x) => x.p.id))).length; }
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
@@ -560,7 +602,8 @@ function monthStats(key) {
   r.freeShip += r.refusedShip;
   r.sale = r.revenue - r.discount - r.cogs - r.freeShip;
   const mo = S.months[key] || {};
-  r.fixed = mo.fixed ?? set('fixed_default', 7948);
+  r.fixed = mo.fixed ?? fixedTotal();
+  r.fixedOwn = mo.fixed != null; // الشهر ده ليه رقم مكتوب بإيد
   r.ads = +mo.ads || 0; r.otherManual = +mo.other || 0;
   // المصروفات المسجلة في الشهر
   r.buyOil = 0; r.buyMat = 0; r.otherAuto = 0;
@@ -587,7 +630,7 @@ function monthStats(key) {
 function syncUrl() {
   const u = new URLSearchParams(location.search);
   if (S.view === 'home') u.delete('tab'); else u.set('tab', S.view);
-  if (S.view === 'stock' && (S.filter === 'need' || S.filter === 'uncounted')) u.set('f', S.filter); else u.delete('f');
+  if (S.view === 'stock' && (S.filter === 'need' || S.filter === 'uncounted' || S.filter === 'web')) u.set('f', S.filter); else u.delete('f');
   const qs = u.toString();
   try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (_) {}
 }
@@ -702,7 +745,7 @@ function vStock() {
   const ms = monthSold(mKey(new Date()));
   // البحث بيدوّر في كل العطور — حتى المسودة والمؤرشف والمخفي واللي اتشال من شوبيفاي
   // الفلترين دول بيبصّوا على كل العطور (حتى المخفي والمسودة) عشان الأرقام تطابق الكارت
-  const allList = S.filter === 'need' || S.filter === 'uncounted';
+  const allList = S.filter === 'need' || S.filter === 'uncounted' || S.filter === 'web';
   let list = q || allList ? S.products.slice() : S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
   if (!q) {
     if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
@@ -712,6 +755,7 @@ function vStock() {
     if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
     if (S.filter === 'need') list = list.filter((p) => isCounted(p) && project(p).have <= lowAlert());
     if (S.filter === 'uncounted') list = list.filter((p) => !isCounted(p));
+    if (S.filter === 'web') list = list.filter((p) => webOff(p));
   }
   if (q) list = list.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
   // الترتيب: اللي عندنا منه أكتر فوق، واللي خلص تحت (بالرقم المحفوظ، عشان الكارت مايتنقلش وإنت بتدوس)
@@ -720,15 +764,18 @@ function vStock() {
   // «محتاج تعبئة»: اللي خلص (0) الأول
   if (S.filter === 'need') list.sort((a, b) => project(a).have - project(b).have || a.title.localeCompare(b.title));
   if (S.filter === 'uncounted') list.sort((a, b) => a.title.localeCompare(b.title));
+  if (S.filter === 'web') list.sort((a, b) => webOff(a).o - webOff(b).o || a.title.localeCompare(b.title));
   // شيب الفلتر — ظاهر ودوس عليه يرجّع «الكل»
   const fchip = S.filter === 'need'
     ? `<div class="chips"><button class="chip on fclear" data-a="filter" data-v="all">محتاج تعبئة · ${list.length} عطر (${lowAlert()} أو أقل) ✕</button></div>`
     : S.filter === 'uncounted'
       ? `<div class="chips"><button class="chip on fclear" data-a="filter" data-v="all">لسه محتاج تحط كميته · ${list.length} عطر ✕</button></div>`
-      : '';
+      : S.filter === 'web'
+        ? `<div class="card"><b>مش متاح على الموقع: ${list.length} عطر</b><p class="muted" style="margin:4px 0 0">${['Sold out على الموقع (متتبع وعندنا صفر)', 'عندنا صفر ولسه مش متتبع: هيقفل أول ما التتبع يشتغل', 'مسودة أو مؤرشف على Shopify', 'مش على Shopify'].map((t, i) => { const n = list.filter((p) => webOff(p)?.o === i).length; return n ? `${t}: <b>${n}</b>` : ''; }).filter(Boolean).join('<br>')}<br>عشان يرجع: زوّد "عندنا" وابعته لـ Shopify.</p></div>`
+        : '';
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
   return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
-    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}</div></div>
+    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}${chip('web', 'مش متاح على الموقع <span class="muted">' + S.products.filter(webOff).length + '</span>')}</div></div>
   ${fchip}
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
@@ -812,7 +859,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><bdi class="p-name">${esc(p.title)}</bdi>${p.bottle_price ? ` <bdi class="p-price">${money(p.bottle_price)}</bdi>` : ''} ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${stockNote(p)}
+      <div><bdi class="p-name">${esc(p.title)}</bdi>${p.bottle_price ? ` <bdi class="p-price">${money(p.bottle_price)}</bdi>` : ''} ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${webPill(p)}${stockNote(p)}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -855,7 +902,7 @@ function orderCard(o) {
   const seg = ['sent', 'delivered', 'refused', 'cancelled'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
-      <span class="muted">${dfmt.format(new Date(o.created_at))}</span></div>
+      <span class="muted">${dfmt.format(new Date(o.created_at))}${sentAge(o)}</span></div>
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
     ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
@@ -880,21 +927,32 @@ function profitRows(o) {
   return disc + `<div class="o-pr"><div class="row"><span class="muted grow">التكلفة: ${parts.join(' + ')}</span><b>${money(m.cost)}</b></div>
     <div class="row"><span class="grow"><b>المكسب</b>${o.status === 'sent' ? ' <span class="muted">(لما يستلم)</span>' : ''}</span><span class="muted">${pct}</span><b class="${m.profit < 0 ? 'neg' : 'pos'}">${money(m.profit)}</b></div></div>`;
 }
+// أوردر اتبعت: بقاله كام يوم؟ لو عدّى LATE_DAYS ولسه مااستلمش = متأخر
+const LATE_DAYS = 5;
+const daysOut = (o) => Math.floor((Date.now() - new Date(o.created_at).getTime()) / 86400000);
+const sentAge = (o) => {
+  if (o.status !== 'sent') return '';
+  const d = daysOut(o), t = d === 0 ? 'النهارده' : d === 1 ? 'من يوم' : d === 2 ? 'من يومين' : `من ${d} أيام`;
+  return d >= LATE_DAYS ? ` · <span class="pill warn">اتبعت ${t} · متأخر</span>` : ` · اتبعت ${t}`;
+};
 function vOrders() {
   const months = [...new Set(S.orders.map((o) => mKey(o.created_at)))];
-  let list = S.orders;
-  if (S.ofilter !== 'all') list = list.filter((o) => o.status === S.ofilter);
-  if (S.omonth !== 'all') list = list.filter((o) => mKey(o.created_at) === S.omonth);
+  const inMonth = S.omonth === 'all' ? S.orders : S.orders.filter((o) => mKey(o.created_at) === S.omonth);
+  let list = S.ofilter === 'all' ? inMonth : inMonth.filter((o) => o.status === S.ofilter);
+  if (S.ofilter === 'sent') list = list.slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at)); // الأقدم فوق عشان تتابعه
   const sm = list.reduce((a, o) => { const m = orderMoney(o); a.sales += m.sales; a.cost += m.cost; a.profit += m.profit; return a; }, { sales: 0, cost: 0, profit: 0 });
   const sumCard = sm.sales || sm.cost ? `<div class="metrics o-sum">
     <div class="m"><p>المبيعات</p><b>${money(sm.sales)}</b><small>بعد الخصم</small></div>
     <div class="m"><p>التكلفة</p><b>${money(sm.cost)}</b><small>بضاعة + تغليف + شحن</small></div>
     <div class="m"><p>المكسب</p><b class="${sm.profit < 0 ? 'neg' : 'pos'}">${money(sm.profit)}</b><small>${sm.sales > 0 ? Math.round(sm.profit / sm.sales * 100) + '% من المبيعات' : ''}</small></div>
   </div>` : '';
-  const chip = (k, t) => `<button class="chip ${S.ofilter === k ? 'on' : ''}" data-a="ofilter" data-v="${k}">${t} <span class="muted">${k === 'all' ? S.orders.length : S.orders.filter((o) => o.status === k).length}</span></button>`;
+  const chip = (k, t) => `<button class="chip ${S.ofilter === k ? 'on' : ''}" data-a="ofilter" data-v="${k}">${t} <span class="muted">${k === 'all' ? inMonth.length : inMonth.filter((o) => o.status === k).length}</span></button>`;
+  const late = inMonth.filter((o) => o.status === 'sent' && daysOut(o) >= LATE_DAYS).length;
   return `<div class="row"><button class="btn primary" data-a="neworder">+ أوردر من برّه</button><span class="grow"></span>
     <select id="omonth" style="width:auto"><option value="all">كل الشهور</option>${months.map((k) => `<option value="${k}" ${S.omonth === k ? 'selected' : ''}>${mfmt.format(mDate(k))}</option>`).join('')}</select></div>
   <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
+  ${late && S.ofilter !== 'sent' ? `<div class="card low" style="margin-bottom:10px"><b>${late} أوردر اتبعت من ${LATE_DAYS} أيام أو أكتر ولسه مااستلمش.</b> <a href="#" data-a="ofilter" data-v="sent">شوفهم</a> وكلّم الشحن أو العميل.</div>` : ''}
+  ${S.ofilter === 'sent' && list.length ? '<p class="muted" style="margin:0 0 8px">الأقدم فوق. أول ما العميل يستلم دوس "استلم"، ولو رفض دوس "رفض".</p>' : ''}
   ${sumCard}
   ${list.length ? list.map(orderCard).join('') : '<div class="empty">مفيش أوردرات هنا. أوردرات الموقع بتنزل لوحدها، والباقي سجّله بـ "+ أوردر من برّه".</div>'}`;
 }
@@ -1084,7 +1142,7 @@ function vReport() {
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
   </table></div>
   <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
-  <b>المشتريات</b> (زيت وخامات) مش بتتخصم من صافي الربح، لأن تمنها بيدخل في تكلفة البضاعة لما الزجاجة تتباع. هي موجودة عشان تعرف الفلوس راحت فين.</p>
+  <b>ليه المشتريات (زيت وخامات) مش بتتخصم من صافي الربح؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تكلفة البضاعة" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الكاش في الشهر ده"</b> تحت.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
     <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
@@ -1093,8 +1151,19 @@ function vReport() {
     <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
     <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. <bdi>${esc(r.p.title)}</bdi>${og(r.p)}${nameTag(r.p)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
-    <div class="card"><b>مابيتباعش الشهر ده</b> <span class="muted">(${none.length})</span><p class="muted" style="margin:6px 0 0">${none.map((p) => '<bdi>' + esc(p.title) + '</bdi>' + og(p) + (p.have ? ` (${p.have})` : '')).join('، ') || 'كله اتباع منه'}</p></div>
+    ${noneCard(none)}
   </div>`;
+}
+// العطور اللي مااتباعش منها ولا زجاجة الشهر ده: متقسمة (عندنا منه / خلصان) وكل عطر في سطر
+function noneCard(none) {
+  if (!none.length) return '<div class="card"><b>مااتباعش منه حاجة الشهر ده</b><p class="muted" style="margin:6px 0 0">كل العطور اتباع منها ✓</p></div>';
+  const have = none.filter((p) => p.have > 0).sort((a, b) => b.have - a.have || a.title.localeCompare(b.title));
+  const zero = none.filter((p) => !(p.have > 0)).sort((a, b) => a.title.localeCompare(b.title));
+  const li = (p) => `<li><span><bdi>${esc(p.title)}</bdi>${og(p)}</span>${p.have > 0 ? `<span class="pill">${p.have} عندنا</span>` : ''}</li>`;
+  const grp = (t, sub, list, open) => list.length ? `<details ${open ? 'open' : ''}><summary><b>${t}</b> <span class="muted">(${list.length}) ${sub}</span></summary><div class="plan"><ul>${list.map(li).join('')}</ul></div></details>` : '';
+  return `<div class="card"><b>مااتباعش منه ولا زجاجة الشهر ده</b> <span class="muted">(${none.length} عطر)</span>
+    ${grp('عندنا منه ومستني', '· الأكتر على الرف فوق', have, true)}
+    ${grp('خلصان (عندنا صفر)', '· مش هيتباع غير لما يتعبّى', zero, false)}</div>`;
 }
 
 // ---------- المصروفات ----------
@@ -1120,6 +1189,7 @@ function vExpenses() {
   return `<div class="row"><button class="btn primary" data-a="newexp">+ مصروف</button><span class="grow"></span>
     <select id="emonth" style="width:auto">${months.map((m) => `<option value="${m}" ${m === k ? 'selected' : ''}>${mfmt.format(mDate(m))}</option>`).join('')}</select></div>
   ${monthCostCard(k)}
+  ${fixedCard(k)}
   <h2 style="margin-top:14px">اللي سجلته بإيدك <small>${list.length ? list.length + ' مصروف' : 'لسه ماسجلتش حاجة الشهر ده'}</small></h2>
   <div class="metrics">
     <div class="m"><p>إجمالي المسجل</p><b>${money(tOil + tMat + tOther)}</b><small>${list.length} مصروف</small></div>
@@ -1144,7 +1214,21 @@ function monthCostCard(k) {
     <div class="m"><p>ثابتة + إعلانات</p><b>${money(fixAds)}</b><small>ثابتة ${fmt(st.fixed)} · إعلانات ${fmt(st.ads)}</small></div>
     <div class="m"><p>مصاريف تانية</p><b>${money(st.other)}</b><small>من التقرير + المسجلة</small></div>
   </div>
-  <p class="muted" style="margin:4px 0 0">المصاريف الثابتة والإعلانات بتتعدّل من <a href="#" data-a="tab" data-v="report">التقرير</a>.</p>`;
+  <p class="muted" style="margin:4px 0 0">الثابتة = ${st.fixedOwn ? 'رقم مكتوب للشهر ده بإيد في التقرير' : fixedLine() || 'مفيش بنود'}. الإعلانات بتتكتب كل شهر في <a href="#" data-a="tab" data-v="report">التقرير</a>.</p>`;
+}
+// المصاريف الثابتة بند بند: بتتعدّل من هنا، والمجموع بيدخل في كل شهر
+function fixedCard(k) {
+  if (!S.fixed) return '';
+  const rows = S.fixed.map((f) => `<div class="row fx-row"><input class="grow" data-fx="${f.id}" data-fxf="name" value="${esc(f.name)}" aria-label="البند">
+      <input type="number" min="0" step="any" data-fx="${f.id}" data-fxf="amount" value="${+f.amount}" style="width:110px" aria-label="المبلغ">
+      <button class="btn sm danger" data-a="delfixed" data-id="${f.id}" aria-label="شيل">شيل</button></div>`).join('');
+  const own = (S.months[k] || {}).fixed;
+  return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedTotal())}</b></div>
+    <p class="muted" style="margin:4px 0 8px">غيّر الرقم وهو بيتحفظ لوحده. من غير إعلانات (الإعلانات بتتكتب كل شهر في التقرير).</p>
+    ${rows || '<p class="muted">مفيش بنود.</p>'}
+    <div class="row fx-row"><input class="grow" id="fxName" placeholder="بند جديد (مثلًا: إيجار)"><input id="fxAmt" type="number" min="0" step="any" placeholder="المبلغ" style="width:110px"><button class="btn sm primary" data-a="addfixed">+ ضيف</button></div>
+    ${own != null ? `<p class="muted" style="margin:6px 0 0">الشهر ده مكتوب له رقم ثابت بإيد في التقرير (${fmt(own)})، فالبنود مش بتأثر عليه.</p>` : ''}
+    <p class="muted" style="margin:6px 0 0">لما تغيّر بند، الشهور اللي فاتت بتفضل على الرقم القديم، والتغيير بيبدأ من الشهر ده.</p></div>`;
 }
 // ربح الشهر: بيتحسب لوحده من الأوردرات، حتى لو مفيش مصروفات متسجلة
 function profitCard(k) {
@@ -1155,7 +1239,7 @@ function profitCard(k) {
     <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، و${set('order_pack', 2)} ج تغليف لكل أوردر)</span><b>${money(st.cogs)}</b></div>
     <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
     <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
-    <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
+    <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}${!st.fixedOwn && fixedItems().length ? '<br><span class="muted" style="font-size:12px">الثابتة: ' + fixedLine() + '</span>' : ''}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
     <div class="row sep"><span class="grow"><b>صافي الربح</b></span><b class="net ${st.net < 0 ? 'neg' : 'pos'}">${money(st.net)}</b></div>
     <p class="muted" style="margin:6px 0 0">تكلفة الزجاجة بتتحسب لوحدها من سعر الزيت والجرامات، فالربح بيطلع صح حتى لو ماسجلتش مصروفات. الزيت والخامات اللي بتسجلها هنا بتوريك الفلوس اللي خرجت بس.</p></div>`;
 }
@@ -1289,7 +1373,8 @@ function readPlan(wb) {
   put('parts', sum([/^استيكر/, /^بخاخ/, /^قزاز/, /^كرتونة/, /^غطا/, /^تعبئة وتغليف/].map((re) => lab(A, re))) ?? lab(A, /مجموع المكونات/));
   put('order_pack', lab(A, /تغليف الشحن/));
   const fx = sum([/قسط القرض/, /اشتراك Claude/i, /الديزاينر/, /الدومين/, /^Shopify/].map((re) => lab(A, re))) ?? lab(A, /إجمالي مصاريف الشهر/);
-  if (fx != null) put('fixed_default', Math.round(fx));
+  // المصاريف الثابتة بقت بتتعدّل من الإدارة بند بند، فالشيت مابقاش بيغيّرها
+  void fx;
   put('tester_parts', sum([/قزازة التستر/, /استيكر التستر/, /تعبئة.*التستر/].map((re) => lab(T, re))));
   return { list, settings: st, qFallback };
 }
@@ -2028,6 +2113,20 @@ document.addEventListener('click', (e) => {
       if (el.dataset.k === 'bottle' && project(p).have <= 0) { toast('مفيش زجاجات من ' + p.title + '. زوّد "عندنا" الأول.'); break; }
       addPending({ t: 'sell', id, k: el.dataset.k, n: 1 }); break;
     }
+    case 'addfixed': run(async () => {
+      const name = $('#fxName').value.trim(), amount = +$('#fxAmt').value || 0;
+      if (!name) { toast('اكتب اسم البند'); $('#fxName').focus(); return; }
+      if (amount) await pinPastMonths();
+      await API.saveFixed({ name, amount, sort: 99 }); await reload(); toast('اتضاف');
+    }); break;
+    case 'delfixed': {
+      const f = S.fixed.find((x) => x.id == id); if (!f) break;
+      ask(`تشيل "${f.name}"؟`, `هيتشال ${fmt(f.amount)} من المصاريف الثابتة من الشهر ده. الشهور اللي فاتت بتفضل زي ما هي.`, 'شيله', () => run(async () => {
+        if (+f.amount) await pinPastMonths();
+        await API.delFixed(f.id); await reload(); toast('اتشال');
+      }));
+      break;
+    }
     case 'hide': run(async () => { replaceProduct(await API.update('products', id, { hidden: !prod(id).hidden })); render(); }); break;
     case 'status': addPending({ t: 'status', oid: +id, to: v }); break;
     case 'delorder': ask('مسح الأوردر؟', 'استخدمه بس لو الأوردر اتسجل غلط. لو العميل رفض، دوس "رفض" بدل المسح. المخزون هيرجع زي ما كان.', 'امسح', () => run(async () => { const r = await API.rpc('delete_order', { p_order: +id }); await reload(); queuePush(r.touched); }), true); break;
@@ -2073,6 +2172,15 @@ document.addEventListener('change', (e) => {
   if (t.closest('#eform') && t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); calcExp(); }
   if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); render(); toast('اتحفظ'); });
   if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); });
+  if (t.dataset.fx) run(async () => {
+    const f = S.fixed.find((x) => x.id == t.dataset.fx); if (!f) return;
+    const v = t.dataset.fxf === 'amount' ? (t.value === '' ? 0 : +t.value) : t.value.trim();
+    if (t.dataset.fxf === 'name' && !v) { t.value = f.name; return; }
+    if (v === (t.dataset.fxf === 'amount' ? +f.amount : f.name)) return;
+    if (t.dataset.fxf === 'amount') await pinPastMonths();
+    Object.assign(f, await API.saveFixed({ ...f, [t.dataset.fxf]: v }));
+    await reload(); toast('اتحفظ');
+  });
   if (t.dataset.m) run(async () => {
     const k = t.dataset.m, f = t.dataset.mf, cur = S.months[k] || { month: k + '-01', ads: 0, other: 0 };
     const row = { month: k + '-01', fixed: cur.fixed ?? null, ads: +cur.ads || 0, other: +cur.other || 0, [f]: t.value === '' ? null : +t.value };

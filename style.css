@@ -334,3 +334,17 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .extra-disc label:last-child select{width:auto}
 #osum small{font-weight:500}
 .seg button{padding:6px 10px}
+
+/* المخزون عند مين */
+.who-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:8px}
+.who-card{text-align:start;font:inherit;color:inherit;cursor:pointer;margin:0}
+.who-card.on{border-color:var(--wine2);box-shadow:0 0 0 2px var(--wine2) inset}
+.who-n{font-size:26px;font-weight:700;color:var(--wine);margin:4px 0 0}
+.who-n small{font-size:13px;font-weight:400;color:var(--mut)}
+.who-tbl td{padding:4px 8px}
+.who-tbl td:first-child,.who-tbl th:first-child{position:sticky;right:0;background:var(--card);z-index:1;white-space:normal;min-width:120px}
+.who-tbl th:first-child{background:var(--cream)}
+.who-tbl .chip{min-width:40px;text-align:center;padding:3px 8px}
+.who-tbl .chip.zero{color:var(--mut);border-style:dashed;background:transparent}
+.who-sug{list-style:none;padding:0;margin:0}
+.who-sug li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:8px 0;border-top:1px solid var(--bd)}

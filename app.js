@@ -11,7 +11,7 @@ const LINK_ERROR = HASH.get('error_code') || HASH.get('error') || null;
 // الفلتر اللي جاي من لينك (?tab=stock&f=need) — عشان الريفريش يفضل على نفس الفلتر
 const QS = new URLSearchParams(location.search);
 const VIEWS = ['home', 'stock', 'orders', 'expenses', 'report', 'settings'];
-const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted', 'web'];
+const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted', 'web', 'who'];
 const INIT_VIEW = VIEWS.includes(QS.get('tab')) ? QS.get('tab') : (FILTERS.includes(QS.get('f')) ? 'stock' : 'home');
 const INIT_FILTER = FILTERS.includes(QS.get('f')) ? QS.get('f') : 'all';
 
@@ -633,7 +633,7 @@ function monthStats(key) {
 function syncUrl() {
   const u = new URLSearchParams(location.search);
   if (S.view === 'home') u.delete('tab'); else u.set('tab', S.view);
-  if (S.view === 'stock' && (S.filter === 'need' || S.filter === 'uncounted' || S.filter === 'web')) u.set('f', S.filter); else u.delete('f');
+  if (S.view === 'stock' && (S.filter === 'need' || S.filter === 'uncounted' || S.filter === 'web' || S.filter === 'who')) u.set('f', S.filter); else u.delete('f');
   const qs = u.toString();
   try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (_) {}
 }
@@ -777,11 +777,68 @@ function vStock() {
         ? `<div class="card"><b>مش متاح على الموقع: ${list.length} عطر</b><p class="muted" style="margin:4px 0 0">${['Sold out على الموقع (متتبع وعندنا صفر)', 'عندنا صفر ولسه مش متتبع: هيقفل أول ما التتبع يشتغل', 'مسودة أو مؤرشف على Shopify', 'مش على Shopify'].map((t, i) => { const n = list.filter((p) => webOff(p)?.o === i).length; return n ? `${t}: <b>${n}</b>` : ''; }).filter(Boolean).join('<br>')}<br>عشان يرجع: زوّد "عندنا" وابعته لـ Shopify.</p></div>`
         : '';
   const chip = (k, t) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-v="${k}">${t}</button>`;
-  return `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
-    <div class="chips">${chip('all', 'الكل')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}${chip('web', 'مش متاح على الموقع <span class="muted">' + S.products.filter(webOff).length + '</span>')}</div></div>
+  const sbar = `<div class="sbar"><div class="row"><input id="q" class="grow" type="search" dir="auto" placeholder="ابحث بالعربي أو الإنجليزي…" value="${esc(S.q)}" autocomplete="off" style="width:auto"><button class="btn primary" data-a="chat" title="اكتب اللي عندك في جملة">✍️ اكتب اللي عندك</button></div>
+    <div class="chips">${chip('all', 'الكل')}${chip('who', '👥 عند مين')}${chip('low', 'قرّب يخلص')}${chip('out', 'خلص')}${chip('main', 'أساسي')}${chip('limited', 'ليميتد / لسه')}${chip('nosale', 'مش للبيع')}${chip('hidden', 'مخفي')}${chip('web', 'مش متاح على الموقع <span class="muted">' + S.products.filter(webOff).length + '</span>')}</div></div>`;
+  if (S.filter === 'who') return sbar + whoView(q);
+  return `${sbar}
   ${fchip}
   <details class="card" ${S.planOpen ? 'open' : ''} id="planDet"><summary><b>نعمل إيه الأسبوع ده</b> <span class="muted">(${planCount()})</span></summary>${planBox(weekPlan())}</details>
   <div class="list" id="slist">${list.length ? list.map((p) => stockCard(p, ms[p.id] || { bottle: 0, tester: 0 })).join('') : '<div class="empty">مفيش عطور هنا</div>'}</div>`;
+}
+// ---------- المخزون عند مين: كل واحد معاه إيه، واقتراح تقسيم ----------
+function whoView(q) {
+  const all = visible();
+  const tot = {}, kinds = {}, alone = {};
+  for (const p of all) {
+    const h = holds(p.id);
+    for (const [e, n] of h) { tot[e] = (tot[e] || 0) + n; kinds[e] = (kinds[e] || 0) + 1; }
+    if (h.length === 1) alone[h[0][0]] = (alone[h[0][0]] || 0) + 1;
+  }
+  // الأعمدة: كل الناس، اللي معاه أكتر الأول (اللي بيشحن غالبًا)
+  const cols = [...new Set([...people(), ...Object.keys(tot)])].sort((a, b) => (tot[b] || 0) - (tot[a] || 0));
+  if (!cols.length) return '<div class="empty">لسه مفيش حد متسجل معاه زجاجات</div>';
+  const ship = cols[0], sum = Object.values(tot).reduce((a, n) => a + n, 0);
+  const sel = S.whoSel || '';
+  const nOf = (p, e) => S.hold?.[p.id]?.[e] || 0;
+  // كروت الناس
+  const cards = cols.map((e) => `<button class="card who-card ${sel === e ? 'on' : ''}" data-a="whosel" data-v="${esc(e)}">
+      <b><bdi>${esc(who(e))}</bdi></b>${e === ship && tot[e] ? ' <span class="pill">بيشحن</span>' : ''}
+      <div class="who-n">${tot[e] || 0} <small>زجاجة</small></div>
+      <div class="p-sub">${kinds[e] || 0} عطر${sum ? ' · ' + Math.round(((tot[e] || 0) / sum) * 100) + '%' : ''}${alone[e] ? ` · ${alone[e]} مش عند حد غيره` : ''}</div></button>`).join('');
+  // الجدول
+  let rows = all.filter((p) => holds(p.id).length);
+  if (q) rows = rows.filter((p) => qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')));
+  if (sel === 'alone') rows = rows.filter((p) => holds(p.id).length === 1);
+  else if (sel) rows = rows.filter((p) => nOf(p, sel) > 0);
+  rows.sort((a, b) => (sel && sel !== 'alone' ? nOf(b, sel) - nOf(a, sel) : 0) || b.have - a.have || a.title.localeCompare(b.title));
+  const cell = (p, e) => { const n = nOf(p, e); return `<td class="num"><button class="chip ${n ? '' : 'zero'}" data-a="holder" data-id="${p.id}" data-v="${esc(e)}">${n || '—'}</button></td>`; };
+  const table = rows.length ? `<div class="tbl-wrap who-tbl"><table>
+    <thead><tr><th>العطر</th>${cols.map((e) => `<th class="num"><bdi>${esc(who(e))}</bdi></th>`).join('')}<th class="num">الكل</th></tr></thead>
+    <tbody>${rows.map((p) => `<tr><td><bdi>${esc(p.title)}</bdi></td>${cols.map((e) => cell(p, e)).join('')}<td class="num"><b>${p.have}</b></td></tr>`).join('')}</tbody>
+  </table></div>` : '<div class="empty">مفيش عطور هنا</div>';
+  // اقتراح التقسيم: العطر اللي عند اللي بيشحن ومش عند حد تاني — ابعت واحدة لكل واحد ناقصه،
+  // بشرط اللي بيشحن يفضل معاه ٢ على الأقل وأكتر من أي حد
+  const sug = [];
+  for (const p of all) {
+    let s = nOf(p, ship);
+    const give = [];
+    for (const e of cols.slice(1).filter((x) => nOf(p, x) === 0)) {
+      const maxOther = Math.max(0, ...cols.slice(1).map((x) => nOf(p, x) + (give.includes(x) ? 1 : 0)));
+      if (s - 1 >= 2 && s - 1 > Math.max(maxOther, 1)) { give.push(e); s--; }
+    }
+    if (give.length) sug.push({ p, give });
+  }
+  sug.sort((a, b) => nOf(b.p, ship) - nOf(a.p, ship));
+  const sugBox = sug.length ? `<details class="card" ${S.whoSugOpen ? 'open' : ''} id="whoSug"><summary><b>اقتراح تقسيم</b> <span class="muted">(${sug.length} عطر)</span></summary>
+    <p class="muted" style="margin:6px 0">عطور عند <bdi>${esc(who(ship))}</bdi> ومش عند الباقيين. كل زرار بينقل زجاجة واحدة، و<bdi>${esc(who(ship))}</bdi> بيفضل معاه الأكتر عشان هو اللي بيشحن.</p>
+    <ul class="who-sug">${sug.map((x) => `<li><span><b><bdi>${esc(x.p.title)}</bdi></b> عند <bdi>${esc(who(ship))}</bdi> ${nOf(x.p, ship)}</span>
+      <span class="row" style="gap:6px">${x.give.map((e) => `<button class="btn" data-a="whomove" data-id="${x.p.id}" data-v="${esc(e)}">+1 لـ <bdi>${esc(who(e))}</bdi></button>`).join('')}</span></li>`).join('')}</ul></details>` : '';
+  const fchip = (k, t) => `<button class="chip ${sel === k ? 'on' : ''}" data-a="whosel" data-v="${esc(k)}">${t}</button>`;
+  return `<div class="who-grid">${cards}</div>
+  ${sugBox}
+  <div class="chips" style="padding:0 0 8px">${fchip('', 'كل العطور')}${cols.map((e) => fchip(e, 'اللي مع ' + esc(who(e)))).join('')}${fchip('alone', 'عند واحد بس')}</div>
+  ${table}
+  <p class="muted">دوس على أي رقم عشان تنقل زجاجات من حد لحد، أو تكتب الجرد الحقيقي اللي معاه.</p>`;
 }
 // ---------- البحث: عربي أو إنجليزي، بالنطق (ديزرت = Desert) ----------
 function qSkel(t) {
@@ -2081,6 +2138,8 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'filter': S.filter = v; render(); syncUrl(); break;
+    case 'whosel': S.whoSel = S.whoSel === v ? '' : v; render(); break;
+    case 'whomove': { const p = prod(id), from = Object.keys(S.hold?.[id] || {}).sort((a, b) => (S.hold[id][b] || 0) - (S.hold[id][a] || 0))[0]; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;
@@ -2253,7 +2312,7 @@ document.addEventListener('change', (e) => {
     await API.saveMonth(row); S.months[k] = row; render(); toast('اتحفظ');
   });
 });
-document.addEventListener('toggle', (e) => { if (e.target.id === 'planDet') S.planOpen = e.target.open; }, true);
+document.addEventListener('toggle', (e) => { if (e.target.id === 'planDet') S.planOpen = e.target.open; if (e.target.id === 'whoSug') S.whoSugOpen = e.target.open; }, true);
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'eform') {
     e.preventDefault();

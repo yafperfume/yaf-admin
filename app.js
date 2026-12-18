@@ -814,25 +814,18 @@ function whoView(q) {
   const cell = (p, e) => { const n = nOf(p, e); return `<td class="num"><button class="chip ${n ? '' : 'zero'}" data-a="holder" data-id="${p.id}" data-v="${esc(e)}">${n || '—'}</button></td>`; };
   const table = rows.length ? `<div class="tbl-wrap who-tbl"><table>
     <thead><tr><th>العطر</th>${cols.map((e) => `<th class="num"><bdi>${esc(who(e))}</bdi></th>`).join('')}<th class="num">الكل</th></tr></thead>
-    <tbody>${rows.map((p) => `<tr><td><bdi>${esc(p.title)}</bdi></td>${cols.map((e) => cell(p, e)).join('')}<td class="num"><b>${p.have}</b></td></tr>`).join('')}</tbody>
+    <tbody>${rows.map((p) => `<tr><td><bdi>${esc(p.title)}</bdi>${origOf(p) ? `<div class="p-sub"><bdi>${esc(origOf(p))}</bdi></div>` : ''}</td>${cols.map((e) => cell(p, e)).join('')}<td class="num"><b>${p.have}</b></td></tr>`).join('')}</tbody>
   </table></div>` : '<div class="empty">مفيش عطور هنا</div>';
-  // اقتراح التقسيم: العطر اللي عند اللي بيشحن ومش عند حد تاني — ابعت واحدة لكل واحد ناقصه،
-  // بشرط اللي بيشحن يفضل معاه ٢ على الأقل وأكتر من أي حد
-  const sug = [];
-  for (const p of all) {
-    let s = nOf(p, ship);
-    const give = [];
-    for (const e of cols.slice(1).filter((x) => nOf(p, x) === 0)) {
-      const maxOther = Math.max(0, ...cols.slice(1).map((x) => nOf(p, x) + (give.includes(x) ? 1 : 0)));
-      if (s - 1 >= 2 && s - 1 > Math.max(maxOther, 1)) { give.push(e); s--; }
-    }
-    if (give.length) sug.push({ p, give });
-  }
-  sug.sort((a, b) => nOf(b.p, ship) - nOf(a.p, ship));
+  // اقتراح التقسيم: عطر عند اللي معاه أكتر حاجة (يوسف) وفيه حد تاني معندوش منه.
+  // الزجاجة تروح لأي حد فيكم، مش فارقة. بس يوسف يفضل معاه واحدة على الأقل.
+  const sug = all.filter((p) => nOf(p, ship) >= 2 && cols.slice(1).some((x) => nOf(p, x) === 0))
+    .sort((a, b) => nOf(b, ship) - nOf(a, ship) || a.title.localeCompare(b.title));
+  const others = (p) => cols.slice(1).map((e) => `<bdi>${esc(who(e))}</bdi> ${nOf(p, e)}`).join(' · ');
   const sugBox = sug.length ? `<details class="card" ${S.whoSugOpen ? 'open' : ''} id="whoSug"><summary><b>اقتراح تقسيم</b> <span class="muted">(${sug.length} عطر)</span></summary>
-    <p class="muted" style="margin:6px 0">عطور عند <bdi>${esc(who(ship))}</bdi> ومش عند الباقيين. كل زرار بينقل زجاجة واحدة، و<bdi>${esc(who(ship))}</bdi> بيفضل معاه الأكتر عشان هو اللي بيشحن.</p>
-    <ul class="who-sug">${sug.map((x) => `<li><span><b><bdi>${esc(x.p.title)}</bdi></b> عند <bdi>${esc(who(ship))}</bdi> ${nOf(x.p, ship)}</span>
-      <span class="row" style="gap:6px">${x.give.map((e) => `<button class="btn" data-a="whomove" data-id="${x.p.id}" data-v="${esc(e)}">+1 لـ <bdi>${esc(who(e))}</bdi></button>`).join('')}</span></li>`).join('')}</ul></details>` : '';
+    <p class="muted" style="margin:6px 0">عطور عند <bdi>${esc(who(ship))}</bdi> وفيه حد فيكم معندوش منها. كل زرار بينقل زجاجة واحدة من عند <bdi>${esc(who(ship))}</bdi> للي تختاره.</p>
+    <ul class="who-sug">${sug.map((p) => `<li><span><b><bdi>${esc(p.title)}</bdi></b>${origOf(p) ? ` <bdi class="orig">(${esc(origOf(p))})</bdi>` : ''}
+      <div class="p-sub">عند <bdi>${esc(who(ship))}</bdi> ${nOf(p, ship)} · ${others(p)}</div></span>
+      <span class="row" style="gap:6px">${cols.slice(1).map((e) => `<button class="btn" data-a="whomove" data-id="${p.id}" data-from="${esc(ship)}" data-v="${esc(e)}">+1 لـ <bdi>${esc(who(e))}</bdi></button>`).join('')}</span></li>`).join('')}</ul></details>` : '';
   const fchip = (k, t) => `<button class="chip ${sel === k ? 'on' : ''}" data-a="whosel" data-v="${esc(k)}">${t}</button>`;
   return `<div class="who-grid">${cards}</div>
   ${sugBox}
@@ -2139,7 +2132,7 @@ document.addEventListener('click', (e) => {
     }
     case 'filter': S.filter = v; render(); syncUrl(); break;
     case 'whosel': S.whoSel = S.whoSel === v ? '' : v; render(); break;
-    case 'whomove': { const p = prod(id), from = Object.keys(S.hold?.[id] || {}).sort((a, b) => (S.hold[id][b] || 0) - (S.hold[id][a] || 0))[0]; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
+    case 'whomove': { const p = prod(id), from = el.dataset.from; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;

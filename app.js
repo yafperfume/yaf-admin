@@ -920,7 +920,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
     <div class="ctrs">
       <div class="ctr"><span>عندنا</span><div class="n">
         <button data-a="have" data-id="${p.id}" data-d="-1" aria-label="ناقص">−</button>
-        <b data-a="sethave" data-id="${p.id}" title="زوّد أو نقّص">${haveTxt}</b>
+        <b class="tap" data-a="sethave" data-id="${p.id}" title="دوس هنا عشان تزوّد أو تنقّص أكتر من واحدة مرة واحدة">${haveTxt}</b>
         <button class="plus" data-a="have" data-id="${p.id}" data-d="1" aria-label="زيادة">+</button></div></div>
       <div class="ctr"><span>اتباع زجاجة</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="bottle" aria-label="ناقص بيعة زجاجة"${pb ? '' : ' class="dim"'}>−</button><b>${sold.bottle}${pb ? ` <span class="pend">+${pb}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="bottle" aria-label="اتباع زجاجة">+</button></div></div>
       <div class="ctr"><span>اتباع تستر</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="tester" aria-label="ناقص بيعة تستر"${pt ? '' : ' class="dim"'}>−</button><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
@@ -2166,11 +2166,13 @@ document.addEventListener('click', (e) => {
       const p = prod(id), now = p.have;
       if (S.pending.some((x) => x.id === id)) { toast('فيه تعديلات على العطر ده مستنية الحفظ. احفظها الأول.'); break; }
       openModal(`<h3>${esc(p.title)}</h3><form class="form" id="nform"><p class="muted" style="margin:0">عندنا دلوقتي <b>${now}</b>${holds(id).length ? ` (${holdTxt(id)})` : ''}. اكتب عدد الزجاجات اللي عبّيتوها أو اللي هتنقصها بس (مش العدد كله).</p>
-        <input id="nval" type="number" min="1" step="1" inputmode="numeric" placeholder="مثلاً 2">
+        <input id="nval" type="number" min="1" step="1" inputmode="numeric" placeholder="مثلاً 20">
+        <div class="row" style="gap:6px">${[5, 10, 20, 50].map((n) => `<button type="button" class="chip" data-n="${n}">${n}</button>`).join('')}</div>
         <label class="row" style="align-items:center">عند مين؟ ${holderSelect('h', myEmail())}</label>
         <div class="row"><button type="button" class="btn" data-a="close">إلغاء</button><span class="grow"></span><button type="button" class="btn" id="nminus">− نقّص</button><button class="btn primary">+ زوّد</button></div>
         <a href="#" class="muted" data-a="setcount" data-id="${id}" style="font-size:13px">ولا عايز تكتب العدد كله (جرد)؟</a></form>`);
       $('#nval').focus();
+      $('#nform').querySelectorAll('[data-n]').forEach((b) => { b.onclick = () => { $('#nval').value = b.dataset.n; $('#nval').focus(); }; });
       const go = (sign) => {
         const n = Math.round(parseFloat($('#nval').value)), h = $('#nform').h.value, hq = S.hold?.[id]?.[h] || 0;
         if (!(n > 0)) { toast('اكتب رقم الأول'); return; }

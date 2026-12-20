@@ -103,6 +103,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-of
 .ctr button{width:34px;height:34px;border-radius:50%;border:1px solid var(--bd);background:#fff;font-size:18px;line-height:1;cursor:pointer;color:var(--wine)}
 .ctr button.plus{background:var(--wine2);color:#fff;border-color:var(--wine2)}
 .ctr b{min-width:28px;text-align:center;font-size:19px;cursor:pointer}
+.ctr b.tap{border-bottom:2px dashed var(--wine2);padding:0 4px}
+.ctr b.tap::after{content:"✎";font-size:11px;margin-inline-start:2px;color:var(--mut);font-weight:400}
 .oil{margin-top:8px;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:6px;cursor:pointer}
 .oil b{color:var(--tx);font-weight:500}
 .more{margin-top:10px;border-top:1px dashed var(--bd);padding-top:10px;display:grid;gap:8px;font-size:14px}

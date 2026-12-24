@@ -381,6 +381,7 @@ function describe(l) {
     }
     case 'status': return `<b>${n}</b> غيّر حالة أوردر ${note}`;
     case 'order_edit': return `<b>${n}</b> عدّل أوردر ${note}`;
+    case 'pack': return `<b>${n}</b> ${note}`;
     case 'order_del': return `<b>${n}</b> مسح أوردر ${note}`;
     case 'product': return `<b>${n}</b> عدّل <b>${t}</b>: ${note}`;
     case 'setting': return `<b>${n}</b> غيّر إعداد: ${note}`;
@@ -455,7 +456,7 @@ const softReload = () => { clearTimeout(reloadT); reloadT = setTimeout(() => rel
 const pending = new Set(); let pushT;
 function queuePush(ids) {
   // العطور اللي لسه مش على شوبيفاي مالهاش لازمة تتبعت
-  (ids || []).forEach((i) => { const p = prod(i); if (p && (p.shop_status === 'LOCAL' || notForSale(p))) return; pending.add(i); });
+  (ids || []).forEach((i) => { const p = prod(i); if (byG(p)) return; /* المسك بيتحدّث من الجرامات لوحده */ if (p && (p.shop_status === 'LOCAL' || notForSale(p))) return; pending.add(i); });
   if (!pending.size) return;
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
@@ -484,6 +485,14 @@ const isDraft = (p) => p.shop_status === 'DRAFT'; // مسودة على شوبي�
 const isArchived = (p) => p.shop_status === 'ARCHIVED'; // مؤرشف على شوبيفاي
 // مسودة أو مؤرشف: بضاعة موجودة وبتتحسب في المخزون، بس مش معروضة للبيع
 const notForSale = (p) => isDraft(p) || isArchived(p);
+// المسك رصيده بالجرام: التولة والبرفان 50 مل بيطلعوا من نفس الجرامات. والباكدج بيطلع من تولات المسكات اللي جواه
+const isMusk = (p) => !!p && !!p.tola_variant;
+const isPack = (p) => !!p && !!(p.pack_from && p.pack_from.length);
+const byG = (p) => isMusk(p) || isPack(p);
+const muskTolas = (p) => Math.floor((+p.oil_stock_g || 0) / set('tola_g', 6));
+const muskCan = (p, kind = 'bottle') => isPack(p)
+  ? Math.floor(p.pack_from.reduce((a, id) => a + (prod(id) ? muskTolas(prod(id)) : 0), 0) / (p.pack_tolas || 3))
+  : kind === 'tola' ? muskTolas(p) : Math.floor((+p.oil_stock_g || 0) / (p.oil_g || 15));
 const sellable = () => visible().filter((p) => !notForSale(p));
 // العطر ده متاح يتشري على الموقع؟ (null = متاح). o = الترتيب في الفلتر
 // مع التتبع: عندنا صفر = Sold out على الموقع. من غير تتبع: بيتباع حتى لو صفر، فبننبّه إنه هيقفل أول ما التتبع يشتغل
@@ -492,6 +501,11 @@ function webOff(p) {
   if (p.shop_status === 'LOCAL') return { o: 3, t: 'لسه مش على Shopify' };
   if (isDraft(p)) return { o: 2, t: 'مسودة على Shopify · مش ظاهر' };
   if (isArchived(p)) return { o: 2, t: 'مؤرشف على Shopify · مش ظاهر' };
+  if (byG(p)) {
+    if (muskCan(p) > 0) return null;
+    if (isMusk(p) && muskCan(p, 'tola') > 0) return { o: 0, t: 'البرفان Sold out · التولة متاحة' };
+    return { o: 0, t: 'Sold out على الموقع' };
+  }
   if (p.tracked && !(p.have > 0)) return { o: 0, t: 'Sold out على الموقع' };
   if (!p.tracked && !(p.have > 0)) return { o: 1, t: 'عندنا صفر · هيبقى Sold out لما التتبع يشتغل', soon: true };
   return null;
@@ -516,7 +530,7 @@ function monthSold(key) {
     if (!SOLD(o) || mKey(o.created_at) !== key) continue;
     for (const it of o.items) {
       if (!it.product_id) continue;
-      const x = (m[it.product_id] ||= { bottle: 0, tester: 0 });
+      const x = (m[it.product_id] ||= { bottle: 0, tester: 0, tola: 0 });
       x[it.kind] += it.qty;
     }
   }
@@ -525,6 +539,7 @@ function monthSold(key) {
 function weekPlan() {
   const sold = soldSince(14), days = set('cover_days', 14), out = [];
   for (const p of sellable()) {
+    if (byG(p)) continue; // المسك بيتعمل وقت الطلب
     const s = sold[p.id] || 0;
     const target = Math.ceil((s / 14) * days);
     let make = Math.max(0, target - p.have);
@@ -547,7 +562,7 @@ function filledSince(days) {
 }
 // فرص: عطر مكسبه حلو وعندنا منه قليل
 function chances(skip) {
-  return sellable().filter((p) => !skip.has(p.id) && p.have <= lowAlert() && +p.bottle_price > 0)
+  return sellable().filter((p) => !byG(p) && !skip.has(p.id) && p.have <= lowAlert() && +p.bottle_price > 0)
     .map((p) => { const c = cost(p, 'bottle'); return { p, profit: p.bottle_price - c, pct: Math.round((p.bottle_price - c) / p.bottle_price * 100) }; })
     .filter((x) => x.profit > 0).sort((a, b) => b.profit - a.profit).slice(0, 3);
 }
@@ -672,7 +687,7 @@ function vHome() {
   // وبعده اللي مش متاح للبيع. اللي عنده صفر مبيعات بيتحسب صفر.
   const sold30 = soldSince(30);
   const onSale = (p) => !isOff(p) && !notForSale(p);
-  const need = S.products.filter((p) => isCounted(p) && project(p).have <= lowAlert())
+  const need = S.products.filter((p) => !byG(p) && isCounted(p) && project(p).have <= lowAlert())
     .sort((a, b) => (onSale(b) ? 1 : 0) - (onSale(a) ? 1 : 0)
       || (sold30[b.id] || 0) - (sold30[a.id] || 0)
       || project(a).have - project(b).have
@@ -752,11 +767,11 @@ function vStock() {
   let list = q || allList ? S.products.slice() : S.products.filter((p) => S.filter === 'hidden' ? isOff(p) : !isOff(p));
   if (!q) {
     if (S.filter === 'low') list = list.filter((p) => p.have > 0 && p.have <= lowAlert());
-    if (S.filter === 'out') list = list.filter((p) => p.have === 0);
+    if (S.filter === 'out') list = list.filter((p) => (byG(p) ? muskCan(p, isMusk(p) ? 'tola' : 'bottle') === 0 : p.have === 0));
     if (S.filter === 'main') list = list.filter((p) => p.plan_status === 'أساسي');
     if (S.filter === 'limited') list = list.filter((p) => p.plan_status !== 'أساسي');
     if (S.filter === 'nosale') list = list.filter((p) => notForSale(p));
-    if (S.filter === 'need') list = list.filter((p) => isCounted(p) && project(p).have <= lowAlert());
+    if (S.filter === 'need') list = list.filter((p) => !byG(p) && isCounted(p) && project(p).have <= lowAlert());
     if (S.filter === 'uncounted') list = list.filter((p) => !isCounted(p));
     if (S.filter === 'web') list = list.filter((p) => webOff(p));
   }
@@ -893,7 +908,7 @@ const shipModeOf = (o) => {
   if (+o.shipping_cost === 0) return 'none';
   return 'manual';
 };
-const isCounted = (p) => (S.counted?.has(p.id)) || project(p).have > 0;
+const isCounted = (p) => isPack(p) || (isMusk(p) && +p.oil_stock_g > 0) || (S.counted?.has(p.id)) || project(p).have > 0;
 // لافتة الكمية: 0 نفدت · 1 آخر قزازة · 2 قرب يخلص
 function stockNote(p) {
   const h = project(p).have;
@@ -902,7 +917,23 @@ function stockNote(p) {
   if (h <= lowAlert()) return ' <span class="pill warn">قرب يخلص</span>';
   return '';
 }
+// كارت المسك: بالجرام بس. الكتابة هنا، والموقع بيتحدّث لوحده
+function muskCard(p, sold) {
+  const pack = isPack(p), b = muskCan(p), t = pack ? 0 : muskCan(p, 'tola'), out = pack ? !b : !t, tg = set('tola_g', 6);
+  return `<div class="card ${out ? 'out' : ''}">
+    <div class="p-head"><div><bdi class="p-name">${esc(p.title)}</bdi>${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : ''}${webPill(p)}</div></div>
+    ${pack ? `<div class="hold">يكفي <b>${b}</b> باكدج. بيتحسب لوحده من تولات ${p.pack_from.map((id) => `<bdi>${esc((prod(id)?.title || '').split(' — ').pop())}</bdi>`).join(' و')}.</div>`
+    : `<div class="ctrs">
+      <div class="ctr"><span>الجرامات</span><div class="n"><b class="tap" data-a="oilfix" data-id="${p.id}" title="دوس واكتب الجرامات اللي عندك">${g1(p.oil_stock_g)}</b></div></div>
+      <div class="ctr"><span>يكفي تولة</span><div class="n"><b>${t}</b></div></div>
+      <div class="ctr"><span>أو برفان</span><div class="n"><b>${b}</b></div></div></div>
+      <div class="oil"><span>التولة ${g1(tg)} جم · البرفان ${g1(p.oil_g || 15)} جم</span></div>
+      <div class="row"><button class="btn sm primary" data-a="oilfix" data-id="${p.id}">اكتب الجرامات</button><button class="btn sm" data-a="oilbuy" data-id="${p.id}">اشترينا مسك (مصروف)</button></div>`}
+    <div class="muted">الشهر ده اتباع: ${pack ? `${sold.bottle} باكدج` : `${sold.tola || 0} تولة و${sold.bottle} برفان`}</div>
+  </div>`;
+}
 function stockCard(p, sold) {
+  if (byG(p)) return muskCard(p, sold);
   const g = p.oil_g ?? 15, can = Math.floor((p.oil_stock_g || 0) / g);
   const cls = p.have === 0 ? 'out' : p.have <= lowAlert() ? 'low' : '';
   const open = S.open === p.id;
@@ -948,6 +979,17 @@ function phoneBits(o) {
   const wa = raw.replace(/^\+/, '').replace(/^0(?=1)/, '20');
   return ` · <bdi dir="ltr" class="o-phn">${esc(ph)}</bdi> <a class="o-ic" href="tel:${raw}" title="اتصال">📞</a><a class="o-ic" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="واتساب">💬</a>`;
 }
+// المسك في الأوردر: اتخصم كام جرام، ومن أنهي مسك لو باكدج
+function muskLines(o) {
+  return o.items.filter((i) => i.kind !== 'tester' && byG(prod(i.product_id)) && i.grams).map((i) => {
+    const p = prod(i.product_id), tg = set('tola_g', 6);
+    if (!isPack(p)) return `<div class="row o-hold"><span class="muted grow">اتخصم من <bdi>${esc(p.title)}</bdi></span><b>${g1(Object.values(i.grams).reduce((a, x) => a + +x, 0))} جم</b></div>`;
+    const [a, b] = p.pack_from, tot = i.qty * (p.pack_tolas || 3), cur = Math.round((+i.grams[a] || 0) / tg);
+    const nm = (id) => esc((prod(id)?.title || '').split(' — ').pop());
+    return `<div class="row o-hold"><span class="muted grow">الباكدج فيه إيه؟ (شوف ملاحظة العميل)</span>
+      <select data-pmix="${i.id}" aria-label="نوع المسك في الباكدج" style="width:auto">${Array.from({ length: tot + 1 }, (_, n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${[n ? n + ' ' + nm(a) : '', tot - n ? (tot - n) + ' ' + nm(b) : ''].filter(Boolean).join(' + ')}</option>`).join('')}</select></div>${o.note ? `<p class="muted" style="margin:0">ملاحظة العميل: ${esc(o.note)}</p>` : ''}`;
+  }).join('');
+}
 function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
     return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind !== 'bottle' ? ` <span class="pill">${KIND_AR[i.kind] || i.kind}</span>` : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
@@ -958,7 +1000,7 @@ function orderCard(o) {
       <span class="muted">${dfmt.format(new Date(o.created_at))}${sentAge(o)}</span></div>
     ${/^⚠️/.test(o.note || '') ? `<p class="err" role="alert"><b>${esc(o.note)}</b></p>` : ''}
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
-    ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
+    ${muskLines(o)}${o.items.filter((i) => i.kind === 'bottle' && i.product_id && !byG(prod(i.product_id))).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row o-cust"><span class="grow">${([o.customer ? '<b>' + esc(o.customer) + '</b>' : '', esc(o.city || '')].filter(Boolean).join(' · ') + phoneBits(o)).replace(/^ · /, '')}</span><b>${money(o.total)}</b></div>
     <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
@@ -1014,7 +1056,7 @@ function vOrders() {
 const INSTANT = new Set(['hand', 'cost_out']);
 const handStatus = (source, current, wasInstant) => (INSTANT.has(source) ? 'delivered' : wasInstant ? 'sent' : current);
 // المتاح فعلاً دلوقتي: المخزون ناقص اللي اتباع ولسه مااتخصمش من شوبيفاي
-const availOf = (p) => (p ? Math.max(0, project(p).have) : 0);
+const availOf = (p, kind = 'bottle') => (!p ? 0 : byG(p) ? muskCan(p, kind) : Math.max(0, project(p).have));
 // اختيار العطر بالكتابة: بيدوّر عربي وإنجليزي، وبيوري اللي مش للبيع بلافتة
 function pkLabel(p) {
   const base = esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
@@ -1039,7 +1081,7 @@ function pkFilter(row, term) {
   if (!t) { sel.value = ''; list.hidden = true; list.innerHTML = ''; return; }
   const hits = S.products.filter((p) => qMatch(t, p.title + ' ' + (p.original || '') + ' ' + (p.handle || ''))).slice(0, 30);
   list.innerHTML = hits.length
-    ? hits.map((p) => { const a = availOf(p); return `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)} <span class="pk-have">${a > 0 ? '· المتاح ' + a : '· خلص'}</span></button>`; }).join('')
+    ? hits.map((p) => { const a = availOf(p, isMusk(p) ? 'tola' : 'bottle'); return `<button type="button" class="pk-item" data-a="pkpick" data-id="${p.id}">${pkLabel(p)} <span class="pk-have">${a > 0 ? (isMusk(p) ? `· ${a} تولة أو ${muskCan(p)} برفان` : '· المتاح ' + a) : '· خلص'}</span></button>`; }).join('')
     : '<div class="pk-empty">مفيش عطر بالاسم ده</div>';
   list.hidden = false;
 }
@@ -1215,7 +1257,7 @@ function vReport() {
 function noneCard(none) {
   if (!none.length) return '<div class="card"><b>مااتباعش منه حاجة الشهر ده</b><p class="muted" style="margin:6px 0 0">كل العطور اتباع منها ✓</p></div>';
   const have = none.filter((p) => p.have > 0).sort((a, b) => b.have - a.have || a.title.localeCompare(b.title));
-  const zero = none.filter((p) => !(p.have > 0)).sort((a, b) => a.title.localeCompare(b.title));
+  const zero = none.filter((p) => !byG(p) && !(p.have > 0)).sort((a, b) => a.title.localeCompare(b.title));
   const li = (p) => `<li><span><bdi>${esc(p.title)}</bdi>${og(p)}</span>${p.have > 0 ? `<span class="pill">${p.have} عندنا</span>` : ''}</li>`;
   const grp = (t, sub, list, open) => list.length ? `<details ${open ? 'open' : ''}><summary><b>${t}</b> <span class="muted">(${list.length}) ${sub}</span></summary><div class="plan"><ul>${list.map(li).join('')}</ul></div></details>` : '';
   return `<div class="card"><b>مااتباعش منه ولا زجاجة الشهر ده</b> <span class="muted">(${none.length} عطر)</span>
@@ -2083,7 +2125,7 @@ async function shopAction(v) {
   const go = async () => {
     setSync('busy'); const out = $('#shopOut'); if (out) out.textContent = labels[v] + '...';
     try {
-      const r = await API.shop(v);
+      const r = await API.shop(v, v === 'push' || v === 'track' ? S.products.filter((p) => !byG(p) && p.shop_status !== 'LOCAL' && p.shop_status !== 'GONE').map((p) => p.id) : undefined);
       let msg = '';
       if (v === 'test') msg = 'متوصل بـ ' + r.shop.name + ' (' + r.shop.myshopifyDomain + ')';
       if (v === 'sync') msg = `اتجاب ${r.products} عطر، و${r.matched} اتربط ببيانات الزيت من الشيت${r.gone ? `، و${r.gone} اتشال من Shopify` : ''}.`;
@@ -2117,9 +2159,9 @@ document.addEventListener('click', (e) => {
       row.querySelector('[data-i=p]').value = id;
       row.querySelector('[data-i=pq]').value = p ? p.title + (origOf(p) ? ' — ' + origOf(p) : '') : '';
       row.querySelector('.pk-list').hidden = true;
-      const a = availOf(p), av = row.querySelector('.pk-avail');
+      const a = isMusk(p) ? Math.max(availOf(p), availOf(p, 'tola')) : availOf(p), av = row.querySelector('.pk-avail');
       av.hidden = false; av.className = 'pk-avail' + (a > 0 ? '' : ' out');
-      av.textContent = a > 0 ? `المتاح: ${a}` : 'المتاح: 0 — خلص من المخزون';
+      av.textContent = a > 0 ? (isMusk(p) ? `المتاح: ${availOf(p, 'tola')} تولة أو ${availOf(p)} برفان (${g1(p.oil_stock_g)} جم)` : `المتاح: ${a}`) : 'المتاح: 0 — خلص من المخزون';
       const q = row.querySelector('[data-i=q]'); q.max = String(a); if (+q.value > a) q.value = a > 0 ? a : 1;
       const u = row.querySelector('[data-i=u]'); delete u.dataset.touched;
       calcForm(); break;
@@ -2217,7 +2259,7 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'oilbuy': expenseForm('oil', id); break;
-    case 'oilfix': { const p = prod(id); numberBox(`جرد زيت ${p.title} (جرام)`, `اكتب الجرامات اللي عندك فعلًا. ده مش بيتسجل كمصروف.`, g1(p.oil_stock_g).replace(/,/g, ''), (n) => run(async () => { replaceProduct(await API.rpc('adjust_oil', { p_id: id, p_delta: n - (p.oil_stock_g || 0) })); render(); }), 'any'); break; }
+    case 'oilfix': { const p = prod(id); numberBox(`${isMusk(p) ? 'مسك' : 'جرد زيت'} ${p.title} (جرام)`, `اكتب الجرامات اللي عندك فعلًا. ده مش بيتسجل كمصروف.`, g1(p.oil_stock_g).replace(/,/g, ''), (n) => run(async () => { replaceProduct(await API.rpc('adjust_oil', { p_id: id, p_delta: n - (p.oil_stock_g || 0) })); render(); }), 'any'); break; }
     case 'newexp': expenseForm(); break;
     case 'ekind': { const f = $('#eform'); const pid = f?.product_id?.value || ''; expenseForm(v, pid); break; }
     case 'delpurchase': {
@@ -2282,7 +2324,8 @@ document.addEventListener('input', (e) => {
   if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
   if (t.dataset.i === 'q') {
     const r = t.closest('.item-row'), pr = prod(r.querySelector('[data-i=p]').value);
-    if (pr && r.querySelector('[data-i=k]').value === 'bottle') { const a = availOf(pr); if (+t.value > a) t.value = Math.max(a, 1); }
+    const kd = r.querySelector('[data-i=k]').value;
+    if (pr && (kd === 'bottle' || kd === 'tola')) { const a = availOf(pr, kd); if (+t.value > a) t.value = Math.max(a, 1); }
   }
   if (t.closest('#oform')) { if (t.dataset.i === 'u' || t.name === 'discount') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
@@ -2295,6 +2338,7 @@ document.addEventListener('change', (e) => {
     f.querySelectorAll('[data-i=u]').forEach((u) => delete u.dataset.touched); // السعر يتملي من جديد حسب نوع الحركة
     calcForm();
   }
+  if (t.dataset.pmix) { run(async () => { try { await API.rpc('set_pack_mix', { p_item: +t.dataset.pmix, p_first: +t.value }); toast('اتعدّل والجرامات اتظبطت ✓'); } finally { await reload(); } }); return; }
   if (t.dataset.hitem && t.value) { run(async () => { await API.rpc('set_item_holder', { p_item: +t.dataset.hitem, p_holder: t.value }); await reload(); toast(`اتسجل إنها من عند ${who(t.value)} ✓`); }); return; }
   if (t.id === 'omonth') { S.omonth = t.value; render(); }
   if (t.id === 'emonth') { S.emonth = t.value; render(); }
@@ -2334,11 +2378,11 @@ document.addEventListener('submit', (e) => {
   if (!$('#giftBox').hidden && f.elements.gift.value) items.push({ product_id: f.elements.gift.value, kind: 'tester', qty: 1, unit_price: 0 });
   // الحالة لافتة بس — كل العطور بتتباع عادي. القيد الوحيد هو المتاح في المخزون.
   const need = {};
-  items.forEach((i) => { if (i.kind === 'bottle') need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
+  items.forEach((i) => { if (i.kind === 'bottle' && !byG(prod(i.product_id))) need[i.product_id] = (need[i.product_id] || 0) + i.qty; });
   let stockErr = '';
   const editId = f.dataset.id ? +f.dataset.id : null, old = editId ? S.orders.find((x) => x.id === editId) : null;
   const back = {}; // اللي هيرجع للمخزون لما الأوردر القديم يتشال
-  if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind === 'bottle' && i.product_id) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
+  if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind === 'bottle' && i.product_id && !byG(prod(i.product_id))) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
   const willOut = OUT(f.elements.status.value);
   for (const [pid, n] of Object.entries(need)) {
     if (!willOut) break;
@@ -2346,6 +2390,19 @@ document.addEventListener('submit', (e) => {
     const a = availOf(pr) + (back[pid] || 0);
     if (a <= 0) { stockErr = `«${pr.title}» المتاح منه 0 — مش هينفع يتسجل بيع. سجّل الكمية من تاب المخزون الأول.`; break; }
     if (n > a) { stockErr = `«${pr.title}» المتاح منه ${a} بس، وانت كاتب ${n}. قلّل العدد.`; break; }
+  }
+  // المسك: نجمع الجرامات المطلوبة (تولة + برفان من نفس الرصيد)
+  if (willOut && !stockErr) {
+    const tg = set('tola_g', 6), gNeed = {}, gBack = {};
+    items.forEach((i) => { const m = prod(i.product_id); if (isMusk(m) && i.kind !== 'tester') gNeed[m.id] = (gNeed[m.id] || 0) + i.qty * (i.kind === 'tola' ? tg : m.oil_g || 15); });
+    if (old && OUT(old.status)) old.items.forEach((i) => Object.entries(i.grams || {}).forEach(([k, g]) => { gBack[k] = (gBack[k] || 0) + +g; }));
+    const left = (id) => (+prod(id)?.oil_stock_g || 0) + (gBack[id] || 0) - (gNeed[id] || 0);
+    for (const id of Object.keys(gNeed)) if (left(id) < 0) { stockErr = `«${prod(id).title}» محتاج ${g1(gNeed[id])} جم، والمتاح ${g1(left(id) + gNeed[id])} جم بس.`; break; }
+    if (!stockErr) for (const i of items) {
+      const k = prod(i.product_id); if (!isPack(k)) continue;
+      const can = k.pack_from.reduce((a, id) => a + Math.max(0, Math.floor(left(id) / tg)), 0);
+      if (i.qty * (k.pack_tolas || 3) > can) { stockErr = `«${k.title}» محتاج ${i.qty * (k.pack_tolas || 3)} تولات، والمتاح ${can}.`; break; }
+    }
   }
   if (stockErr) { $('#oerr').textContent = stockErr; return; }
   const fe = f.elements, val = (n) => (fe[n] ? fe[n].value : '');

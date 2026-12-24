@@ -10,7 +10,7 @@ const LINK_ERROR = HASH.get('error_code') || HASH.get('error') || null;
 
 // الفلتر اللي جاي من لينك (?tab=stock&f=need) — عشان الريفريش يفضل على نفس الفلتر
 const QS = new URLSearchParams(location.search);
-const VIEWS = ['home', 'stock', 'orders', 'expenses', 'report', 'settings'];
+const VIEWS = ['home', 'sell', 'stock', 'orders', 'expenses', 'report', 'settings'];
 const FILTERS = ['all', 'low', 'out', 'main', 'limited', 'nosale', 'hidden', 'need', 'uncounted', 'web', 'who'];
 const INIT_VIEW = VIEWS.includes(QS.get('tab')) ? QS.get('tab') : (FILTERS.includes(QS.get('f')) ? 'stock' : 'home');
 const INIT_FILTER = FILTERS.includes(QS.get('f')) ? QS.get('f') : 'all';
@@ -154,7 +154,7 @@ function demoApi() {
       ['low_alert', 2, 'تنبيه لما يفضل كام زجاجة'], ['cover_days', 14, 'المخزون يكفي كام يوم ("نعمل إيه الأسبوع ده")'],
       ['free_ship_from', 1298, 'الشحن مجاني من'],
       ['order_pack', 2, 'تغليف الشحن لكل أوردر'], ['fixed_default', 7948, 'المصاريف الثابتة الافتراضية للشهر'],
-      ['alcohol_l', 222, 'سعر لتر الكحول'], ['bottle_ml', 50, 'حجم الزجاجة (مل)'],
+      ['hand_two_pct', 5, 'خصم الزجاجتين إيد بإيد (%)'], ['alcohol_l', 222, 'سعر لتر الكحول'], ['bottle_ml', 50, 'حجم الزجاجة (مل)'],
       ['parts', 138, 'مكونات الزجاجة'], ['tester_ml', 10, 'حجم التستر (مل)'],
       ['tester_parts', 23, 'مكونات التستر — تقدير'], ['tola_g', 6, 'جرامات المسك في التولة'], ['tola_parts', 25, 'قزازة التولة (مع البخاخ)'], ['oil_on_plus', 1, 'زرار + على "عندنا" يخصم زيت (1 = أيوه، 0 = لأ)'],
     ].map(([key, value, label]) => ({ key, value, label })),
@@ -665,10 +665,12 @@ function syncUrl() {
 function render() {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.view));
   const v = $('#view');
-  const keep = document.activeElement?.id === 'q' ? { s: $('#q').selectionStart } : null;
-  v.innerHTML = ({ home: vHome, stock: vStock, orders: vOrders, expenses: vExpenses, report: vReport, settings: vSettings }[S.view])();
+  const fid = ['q', 'sq'].includes(document.activeElement?.id) ? document.activeElement.id : null;
+  const keep = fid ? { s: $('#' + fid).selectionStart } : null;
+  v.innerHTML = ({ home: vHome, sell: vSell, stock: vStock, orders: vOrders, expenses: vExpenses, report: vReport, settings: vSettings }[S.view])();
   renderPbar();
-  if (keep && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep.s, keep.s); }
+  if (keep && $('#' + fid)) { $('#' + fid).focus(); $('#' + fid).setSelectionRange(keep.s, keep.s); }
+  renderSellBar();
 }
 
 // الزجاجات عند مين
@@ -1167,10 +1169,16 @@ function fillOrderForm(o) {
 // سلم العروض زي شوبيفاي: بيتحسب على زجاجات الـ50 مل بس
 // 2 = شحن مجاني (من 1298) · 3 = خصم 10% · 4 = خصم 15% + تستر هدية · 5 وأكتر = خصم 20% + تستر هدية
 function offerOf(n) { return n >= 5 ? { pct: 20, gift: true } : n === 4 ? { pct: 15, gift: true } : n === 3 ? { pct: 10, gift: false } : { pct: 0, gift: false }; }
+// إيد بإيد مفيش شحن، فالزجاجتين بياخدوا خصم بدل الشحن المجاني (النسبة من الإعدادات)
+const handTwo = () => set('hand_two_pct', 5);
+const handOffer = (n) => (n === 2 ? { pct: handTwo(), gift: false } : offerOf(n));
+const offerAmt = (sub, pct, hand) => (hand ? Math.round(sub * pct / 100) : Math.round(sub * pct) / 100);
+const nextOffer = (n) => (n === 1 && handTwo() > 0 ? `زجاجة كمان = خصم ${handTwo()}%` : n < 3 ? (3 - n === 1 ? 'زجاجة' : 'زجاجتين') + ' كمان = خصم 10%' : n === 3 ? 'زجاجة كمان = خصم 15% + تستر هدية' : n === 4 ? 'زجاجة كمان = خصم 20% + تستر هدية' : '');
 function formBottles(f) {
-  let n = 0, sub = 0;
+  let n = 0, sub = 0; const hand = f.elements.source.value === 'hand';
   f.querySelectorAll('.item-row').forEach((r) => {
     if (!r.querySelector('[data-i=p]').value || r.querySelector('[data-i=k]').value !== 'bottle') return;
+    if (hand && isPack(prod(r.querySelector('[data-i=p]').value))) return; // باكدج التولات بره العروض
     const q = +r.querySelector('[data-i=q]').value || 0; n += q; sub += q * (+r.querySelector('[data-i=u]').value || 0);
   });
   return { n, sub };
@@ -1198,11 +1206,11 @@ function calcForm() {
     sub += (+u.value || 0) * (+r.querySelector('[data-i=q]').value || 0);
   });
   // العرض: الخصم بيتملي لوحده (لو ماكتبتش رقم بإيدك)، والتستر الهدية من 4 زجاجات
-  const b = formBottles(f), of = atCost ? offerOf(0) : offerOf(b.n), dEl = f.elements.discount;
-  if (!dEl.dataset.touched) dEl.value = Math.round(b.sub * of.pct) / 100;
+  const b = formBottles(f), hand = f.elements.source.value === 'hand', of = atCost ? offerOf(0) : hand ? handOffer(b.n) : offerOf(b.n), dEl = f.elements.discount;
+  if (!dEl.dataset.touched) dEl.value = offerAmt(b.sub, of.pct, hand);
   const ob = $('#offerLine');
   if (ob) {
-    const next = b.n < 3 ? (3 - b.n === 1 ? 'زجاجة' : 'زجاجتين') + ' كمان = خصم 10%' : b.n === 3 ? 'زجاجة كمان = خصم 15% + تستر هدية' : b.n === 4 ? 'زجاجة كمان = خصم 20%' : '';
+    const next = hand ? nextOffer(b.n) : b.n < 3 ? (3 - b.n === 1 ? 'زجاجة' : 'زجاجتين') + ' كمان = خصم 10%' : b.n === 3 ? 'زجاجة كمان = خصم 15% + تستر هدية' : b.n === 4 ? 'زجاجة كمان = خصم 20%' : '';
     ob.innerHTML = atCost || !b.n ? '' : of.pct ? `<b>العرض: خصم ${of.pct}%${of.gift ? ' + تستر هدية' : ''}</b> · ${b.n} زجاجة${next ? ' · <span class="muted">' + next + '</span>' : ''}` : `<span class="muted">${b.n} زجاجة · ${next}</span>`;
     $('#giftBox').hidden = !of.gift;
   }
@@ -1224,6 +1232,145 @@ function extraAmt(f, base) {
   const v = +f.elements.extra?.value || 0; if (v <= 0) return 0;
   const n = f.elements.extra_unit?.value === 'pct' ? Math.round(base * Math.min(v, 100) / 100) : v;
   return Math.max(0, Math.min(n, base));
+}
+
+// =====================================================================
+// تاب البيع: واقف قدام الزبون. الأسعار والعروض قدامك، ومفيش هنا أي تكلفة أو مكسب
+// =====================================================================
+// رجالي/حريمي زي الموقع. أي عطر مش مكتوب هنا بيظهر في الاتنين
+const MEN = new Set(["15504593322135", "15504594665623", "15504594600087", "15504594698391", "15504594731159", "15504609542295", "15504609607831", "15504698212503", "15522796011671", "15522796109975", "15522796503191", "15523303293079", "15573318467735", "15579333165207", "15579427012759", "15579447230615", "15579479343255"]);
+const WOMEN = new Set(["15504593453207", "15504593485975", "15504594534551", "15504594567319", "15504595124375", "15504698146967", "15504698179735", "15504698278039", "15504698409111", "15522796044439", "15522796142743"]);
+const genderOf = (p) => (byG(p) ? 'musk' : MEN.has(p.id) ? 'm' : WOMEN.has(p.id) ? 'w' : 'u');
+const GENDER_AR = { m: 'رجالي', w: 'حريمي', u: 'للجنسين', musk: 'مسك' };
+const newSale = () => ({ lines: [], gift: '', extra: '', unit: 'egp', customer: '', phone: '' });
+S.sale = newSale(); S.sq = ''; S.sfilter = 'all';
+const saleKey = () => 'yafSale:' + myEmail();
+function keepSale() { try { if (S.sale.lines.length) localStorage.setItem(saleKey(), JSON.stringify({ at: Date.now(), sale: S.sale })); else localStorage.removeItem(saleKey()); } catch (_) {} }
+function loadSale() {
+  try { const x = JSON.parse(localStorage.getItem(saleKey()) || 'null'); if (x && Date.now() - x.at < 432e5 && Array.isArray(x.sale?.lines)) S.sale = { ...newSale(), ...x.sale, lines: x.sale.lines.filter((l) => prod(l.id)) }; } catch (_) {}
+}
+const kindsOf = (p) => (isPack(p) ? ['bottle'] : isMusk(p) ? ['tola', 'bottle'] : ['bottle', 'tester']);
+const kindName = (p, k) => (isPack(p) ? 'باكدج' : isMusk(p) && k === 'bottle' ? 'برفان 50 مل' : k === 'tola' ? 'تولة 6 مل' : k === 'tester' ? 'تستر 10 مل' : 'زجاجة 50 مل');
+const saleQty = (id, k) => S.sale.lines.find((l) => l.id === id && l.k === k)?.n || 0;
+// المخزون يكفي السطور دي؟ بيرجع رسالة لو لأ. التستر بيتعمل وقت الطلب فمالوش حد
+function saleShort(lines) {
+  const tg = set('tola_g', 6), left = {};
+  const g = (id) => (left[id] ??= +prod(id)?.oil_stock_g || 0);
+  for (const l of lines) {
+    const p = prod(l.id); if (!p) return 'فيه عطر مابقاش موجود';
+    if (isMusk(p)) { left[p.id] = g(p.id) - l.n * (l.k === 'tola' ? tg : p.oil_g || 15); if (left[p.id] < 0) return `«${p.title}» الجرامات المتاحة ماتكفيش`; }
+    else if (!isPack(p) && l.k === 'bottle' && l.n > availOf(p)) { const a = availOf(p); return a > 0 ? `«${p.title}» المتاح منه ${a} بس` : `«${p.title}» خلص`; }
+  }
+  for (const l of lines) {
+    const p = prod(l.id); if (!isPack(p)) continue;
+    let need = l.n * (p.pack_tolas || 3);
+    for (const id of p.pack_from) { const t = Math.min(need, Math.max(0, Math.floor(g(id) / tg))); left[id] -= t * tg; need -= t; }
+    if (need > 0) return `«${p.title}» المسك المتاح مايكفيش`;
+  }
+  return '';
+}
+function saleWith(id, k, d) {
+  const lines = S.sale.lines.map((l) => ({ ...l })), l = lines.find((x) => x.id === id && x.k === k);
+  if (l) l.n += d; else if (d > 0) lines.push({ id, k, n: d });
+  return lines.filter((x) => x.n > 0);
+}
+function saleSum() {
+  let n = 0, pieces = 0, bsub = 0, sub = 0;
+  for (const l of S.sale.lines) {
+    const p = prod(l.id), v = l.n * priceOf(p, l.k); pieces += l.n; sub += v;
+    if (l.k === 'bottle' && !isPack(p)) { n += l.n; bsub += v; } // العروض على زجاجات الـ50 مل بس
+  }
+  const of = handOffer(n), offer = offerAmt(bsub, of.pct, true), base = sub - offer;
+  const x = Math.max(0, +S.sale.extra || 0), extra = Math.min(base, S.sale.unit === 'pct' ? Math.round(base * Math.min(x, 100) / 100) : x);
+  return { n, pieces, sub, of, offer, extra, total: base - extra };
+}
+const ladder = () => [[2, handTwo(), ''], [3, 10, ''], [4, 15, '+ تستر هدية'], [5, 20, '+ تستر هدية']].filter((x) => x[1] > 0);
+function offerStrip() {
+  const { n } = saleSum();
+  return `<div class="s-offers">${ladder().map(([k, pct, t]) => `<div class="${Math.min(n, 5) === k ? 'on' : ''}"><span>${k === 2 ? 'زجاجتين' : k === 5 ? '5 أو أكتر' : k + ' زجاجات'}</span><b>خصم ${pct}%</b><small>${t || '&nbsp;'}</small></div>`).join('')}</div>`;
+}
+function sellCard(p) {
+  const mus = byG(p), none = kindsOf(p).filter((k) => k !== 'tester').every((k) => availOf(p, k) <= 0);
+  const mine = S.hold?.[p.id]?.[myEmail()] || 0, a = availOf(p);
+  const stock = isPack(p) ? (a > 0 ? `المتاح ${a}` : 'خلص') : isMusk(p) ? (none ? 'خلص' : `المتاح ${availOf(p, 'tola')} تولة أو ${a} برفان`) : a > 0 ? `المتاح ${a} · معاك ${mine}` : 'الزجاجة خلصت';
+  return `<div class="card s-card${none ? ' s-none' : ''}">
+    <div class="row"><div class="grow"><bdi class="p-name">${esc(p.title)}</bdi>${!mus && origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}</div><span class="pill">${GENDER_AR[genderOf(p)]}</span></div>
+    <div class="s-kinds">${kindsOf(p).map((k) => { const q = saleQty(p.id, k), off = k !== 'tester' && availOf(p, k) <= 0; return `<div class="s-kind${q ? ' on' : ''}"><div class="grow"><span>${kindName(p, k).replace(/ \d+ مل/, '')}</span><b>${money(priceOf(p, k))}</b></div>${q ? `<button data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${q}</b>` : ''}<button class="plus" data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="1" aria-label="زوّد ${kindName(p, k)}"${off ? ' disabled' : ''}>+</button></div>`; }).join('')}</div>
+    <div class="p-sub">${stock}</div></div>`;
+}
+function sellList() {
+  const f = S.sfilter, q = S.sq.trim();
+  const ok = (p) => { const g = genderOf(p); return f === 'all' || g === f || (g === 'u' && (f === 'm' || f === 'w')); };
+  const stock = (p) => kindsOf(p).some((k) => k !== 'tester' && availOf(p, k) > 0);
+  const list = sellable().filter((p) => (q ? qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')) : ok(p)))
+    .sort((a, b) => stock(b) - stock(a) || a.title.localeCompare(b.title));
+  return `<div id="sgrid" class="s-grid">${list.length ? list.map(sellCard).join('') : '<div class="empty">مفيش عطر بالاسم ده</div>'}</div>`;
+}
+function vSell() {
+  const chip = (k, t) => `<button class="chip ${S.sfilter === k ? 'on' : ''}" data-a="sfilter" data-v="${k}">${t}</button>`;
+  return `${offerStrip()}
+  <div class="sbar"><input id="sq" type="search" dir="auto" placeholder="اسم العطر أو المستوحى منه…" value="${esc(S.sq)}" autocomplete="off" aria-label="دوّر على عطر">
+    <div class="chips">${chip('all', 'الكل')}${chip('m', 'رجالي')}${chip('w', 'حريمي')}${chip('musk', 'مسك')}</div></div>
+  ${sellList()}`;
+}
+function renderSellBar() {
+  const bar = $('#sellbar'); if (!bar) return;
+  const on = S.view === 'sell' && S.sale.lines.length > 0;
+  bar.hidden = !on; document.body.classList.toggle('has-sell', on);
+  if (!on) return;
+  const s = saleSum(), nx = nextOffer(s.n);
+  bar.innerHTML = `<div class="grow"><b>${money(s.total)}</b>${s.offer ? ` <s>${money(s.sub)}</s>` : ''}<small>${s.pieces} قطعة${s.of.pct ? ` · خصم ${s.of.pct}%${s.of.gift ? ' + تستر هدية' : ''}` : ''}${s.n && nx ? `<br>${nx}` : ''}</small></div><button class="btn primary" data-a="scheck">الحساب</button>`;
+}
+function saleTotals() {
+  const s = saleSum();
+  return `<div class="row"><span class="grow">السعر</span><span>${money(s.sub)}</span></div>
+    ${s.offer ? `<div class="row pos"><span class="grow">عرض ${s.n} زجاجات (${s.of.pct}%)</span><span>− ${money(s.offer)}</span></div>` : ''}
+    ${s.extra ? `<div class="row pos"><span class="grow">خصم إضافي</span><span>− ${money(s.extra)}</span></div>` : ''}
+    <div class="s-total"><span>المطلوب</span><b>${money(s.total)}</b></div>`;
+}
+const doneTxt = () => 'تم البيع · ' + money(saleSum().total);
+function openCheckout() {
+  if (!S.sale.lines.length) { closeModal(); return; }
+  const x = S.sale, s = saleSum(), nx = nextOffer(s.n);
+  openModal(`<h3>الحساب</h3><div class="form" id="scheck">
+    <div class="card">${x.lines.map((l) => { const p = prod(l.id); return `<div class="s-line"><div class="grow"><bdi>${esc(p.title)}</bdi><div class="p-sub">${kindName(p, l.k)} · ${money(priceOf(p, l.k))}</div></div><button data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${l.n}</b><button class="plus" data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="1" aria-label="زوّد واحدة">+</button></div>`; }).join('')}</div>
+    ${s.n && nx ? `<div class="s-next">${nx}</div>` : ''}
+    ${s.of.gift ? `<label class="gift-box">🎁 التستر الهدية: اختار الريحة<select data-sx="gift"><option value="">لسه ماختارش</option>${sellable().filter((p) => !byG(p)).map((p) => `<option value="${p.id}"${x.gift === p.id ? ' selected' : ''}>${optName(p)}</option>`).join('')}</select></label>` : ''}
+    <div class="extra-disc"><label class="grow">خصم إضافي<input data-sx="extra" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${esc(x.extra)}"></label>
+      <label>بـ<select data-sx="unit"><option value="egp">جنيه</option><option value="pct"${x.unit === 'pct' ? ' selected' : ''}>%</option></select></label></div>
+    <div id="stot" class="card">${saleTotals()}</div>
+    <details class="more-opts"${x.customer || x.phone ? ' open' : ''}><summary>اسم الزبون ورقمه (اختياري)</summary>
+      <label>الاسم<input data-sx="customer" value="${esc(x.customer)}"></label><label>التليفون<input data-sx="phone" type="tel" dir="ltr" value="${esc(x.phone)}"></label></details>
+    <p class="err" id="serr" role="alert"></p>
+    <div class="row s-foot"><button class="btn danger" data-a="sclear">فضّي</button><button class="btn" data-a="close">رجوع</button><button class="btn primary grow" id="sdone" data-a="sdone">${doneTxt()}</button></div></div>`, false);
+}
+async function finishSale() {
+  if (S.selling) return;
+  const x = S.sale, bad = saleShort(x.lines);
+  if (bad) { $('#serr').textContent = bad; return; }
+  const s = saleSum(), items = x.lines.map((l) => ({ product_id: l.id, kind: l.k, qty: l.n, unit_price: priceOf(prod(l.id), l.k) }));
+  if (items.some((i) => !(i.unit_price > 0))) { $('#serr').textContent = 'فيه منتج من غير سعر، راجع سعره الأول.'; return; }
+  if (s.of.gift && x.gift) items.push({ product_id: x.gift, kind: 'tester', qty: 1, unit_price: 0 });
+  S.selling = true; $('#sdone').disabled = true; $('#sdone').textContent = 'بيتسجل…';
+  let r;
+  try {
+    r = await API.rpc('create_order', { p: { source: 'hand', status: 'delivered', customer: x.customer.trim() || null, phone: x.phone.trim() || null, discount: s.offer + s.extra, extra_discount: s.extra, shipping_paid: 0, free_shipping: false, shipping_cost: 0, note: null, items } });
+  } catch (e) {
+    const b = $('#sdone'); if (b) { b.disabled = false; b.textContent = doneTxt(); }
+    if ($('#serr')) $('#serr').textContent = `مااتأكدش إنها اتسجلت (${e.message}). بص في تاب الأوردرات قبل ما تدوس تاني.`;
+    S.selling = false; return;
+  }
+  S.selling = false; S.sale = newSale(); keepSale(); closeModal(); render();
+  queuePush(r.touched);
+  toast(`اتسجلت البيعة: ${money(s.total)}`, () => run(async () => { const u = await API.rpc('delete_order', { p_order: r.id }); await reload(); queuePush(u.touched); toast('البيعة اتلغت والمخزون رجع'); }));
+  reload().catch(() => {});
+}
+function saleAdd(id, k, d) {
+  if (S.selling) return;
+  const lines = saleWith(id, k, d);
+  if (d > 0) { const bad = saleShort(lines); if (bad) { const m = !$('#modal').hidden && $('#serr'); if (m) m.textContent = bad; else toast(bad); return; } }
+  S.sale.lines = lines; keepSale(); render();
+  if (!$('#modal').hidden && $('#scheck')) openCheckout();
 }
 
 // ---------- التقرير ----------
@@ -2184,6 +2331,11 @@ document.addEventListener('click', (e) => {
       numberBox('تكلفة الشحن علينا', `المحافظة: ${esc(o?.city || 'مش مكتوبة')} · زون المحافظة: ${zoneCost(o?.city) == null ? 'مش معروف' : money(zoneCost(o?.city))}. اكتب الرقم اللي البراند دفعه.`, o?.shipping_cost ?? 0, (n) => run(async () => { await API.update('orders', id, { shipping_cost: Math.max(0, n) }); await reload(); render(); toast('تسجلت تكلفة الشحن'); }), 5);
       break;
     }
+    case 'sadd': saleAdd(id, el.dataset.k, +el.dataset.d); break;
+    case 'sfilter': S.sfilter = v; S.sq = ''; render(); break;
+    case 'scheck': openCheckout(); break;
+    case 'sclear': if (!S.selling) { S.sale = newSale(); keepSale(); closeModal(); render(); } break;
+    case 'sdone': finishSale(); break;
     case 'filter': S.filter = v; render(); syncUrl(); break;
     case 'whosel': S.whoSel = S.whoSel === v ? '' : v; render(); break;
     case 'whomove': { const p = prod(id), from = el.dataset.from; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
@@ -2336,6 +2488,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.id === 'sq') { S.sq = t.value; $('#sgrid').outerHTML = sellList(); return; }
+  if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }
   if (t.closest('#eform')) { if (t.name === 'unit_price') t.dataset.touched = '1'; if (t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); } calcExp(); return; }
   if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
@@ -2500,7 +2654,7 @@ async function boot() {
     const L = JSON.parse(localStorage.getItem('yafLastBatch') || 'null');
     if (L && L.until > Date.now() && L.who === S.user?.email) S.lastBatch = L;
   } catch (_) {}
-  try { await reload(); }
+  try { await reload(); loadSale(); render(); }
   catch (e) { $('#view').innerHTML = `<div class="empty">مقدرتش أجيب البيانات: ${esc(e.message)}<br>لو الحساب ده مش من الـ3 المسموح لهم، مش هيشوف حاجة.</div>`; }
   restoreCarry();
   API.subscribe(softReload);

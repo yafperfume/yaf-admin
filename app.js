@@ -956,6 +956,7 @@ function orderCard(o) {
   return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}${sentAge(o)}</span></div>
+    ${/^⚠️/.test(o.note || '') ? `<p class="err" role="alert"><b>${esc(o.note)}</b></p>` : ''}
     <div class="o-items">${items || '<span class="muted">مفيش منتجات</span>'}</div>
     ${o.items.filter((i) => i.kind === 'bottle' && i.product_id).map((i) => `<div class="row o-hold"><span class="muted grow">${esc(prod(i.product_id)?.title || i.title)}${nameTag(prod(i.product_id))} ×${i.qty} ${o.status === 'sent' || o.status === 'delivered' ? 'اتسحبت' : 'هتتسحب'} من عند</span>
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}

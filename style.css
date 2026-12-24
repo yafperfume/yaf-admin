@@ -350,3 +350,4 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .who-tbl .chip.zero{color:var(--mut);border-style:dashed;background:transparent}
 .who-sug{list-style:none;padding:0;margin:0}
 .who-sug li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:8px 0;border-top:1px solid var(--bd)}
+.seg.web{margin-top:0}.seg.web button.on{background:#7a2530;color:#fff;font-weight:700}

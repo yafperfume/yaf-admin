@@ -381,6 +381,7 @@ function describe(l) {
     }
     case 'status': return `<b>${n}</b> غيّر حالة أوردر ${note}`;
     case 'order_edit': return `<b>${n}</b> عدّل أوردر ${note}`;
+    case 'web': return `<b>${n}</b> <b>${t}</b>: ${note}`;
     case 'pack': return `<b>${n}</b> ${note}`;
     case 'order_del': return `<b>${n}</b> مسح أوردر ${note}`;
     case 'product': return `<b>${n}</b> عدّل <b>${t}</b>: ${note}`;
@@ -456,7 +457,7 @@ const softReload = () => { clearTimeout(reloadT); reloadT = setTimeout(() => rel
 const pending = new Set(); let pushT;
 function queuePush(ids) {
   // العطور اللي لسه مش على شوبيفاي مالهاش لازمة تتبعت
-  (ids || []).forEach((i) => { const p = prod(i); if (byG(p)) return; /* المسك بيتحدّث من الجرامات لوحده */ if (p && (p.shop_status === 'LOCAL' || notForSale(p))) return; pending.add(i); });
+  (ids || []).forEach((i) => { const p = prod(i); if (byG(p) || (p && p.web_mode && p.web_mode !== 'auto')) return; /* المسك بيتحدّث من الجرامات لوحده */ if (p && (p.shop_status === 'LOCAL' || notForSale(p))) return; pending.add(i); });
   if (!pending.size) return;
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
@@ -496,10 +497,18 @@ const muskCan = (p, kind = 'bottle') => isPack(p)
 const sellable = () => visible().filter((p) => !notForSale(p));
 // العطر ده متاح يتشري على الموقع؟ (null = متاح). o = الترتيب في الفلتر
 // مع التتبع: عندنا صفر = Sold out على الموقع. من غير تتبع: بيتباع حتى لو صفر، فبننبّه إنه هيقفل أول ما التتبع يشتغل
+const WEB = { auto: 'متاح', sold_out: 'نفدت الكمية', hidden: 'مشيول' };
+function webRow(p) {
+  if (!['ACTIVE', 'DRAFT'].includes(p.shop_status)) return '';
+  const m = p.web_mode || 'auto';
+  const hint = m === 'auto' ? 'لما الكمية تخلص بيفضل ظاهر ومكتوب عليه «نفدت الكمية»' : m === 'sold_out' ? 'ظاهر بس مايتشتريش، حتى لو عندك كمية' : 'مش باين للعملاء خالص';
+  return `<div class="row" style="margin-top:8px"><span class="muted">على الموقع</span><div class="seg web" role="group" aria-label="على الموقع">${Object.entries(WEB).map(([k, t]) => `<button class="${m === k ? 'on' : ''}" aria-pressed="${m === k}" data-a="webmode" data-id="${p.id}" data-v="${k}">${t}</button>`).join('')}</div></div><div class="p-sub">${hint}</div>`;
+}
 function webOff(p) {
   if (p.shop_status === 'GONE') return { o: 3, t: 'اتشال من Shopify' };
   if (p.shop_status === 'LOCAL') return { o: 3, t: 'لسه مش على Shopify' };
-  if (isDraft(p)) return { o: 2, t: 'مسودة على Shopify · مش ظاهر' };
+  if (isDraft(p)) return { o: 2, t: 'مشيول من الموقع' };
+  if (p.web_mode === 'sold_out') return { o: 0, t: 'مقفول منك: نفدت الكمية' };
   if (isArchived(p)) return { o: 2, t: 'مؤرشف على Shopify · مش ظاهر' };
   if (byG(p)) {
     if (muskCan(p) > 0) return null;
@@ -921,7 +930,7 @@ function stockNote(p) {
 function muskCard(p, sold) {
   const pack = isPack(p), b = muskCan(p), t = pack ? 0 : muskCan(p, 'tola'), out = pack ? !b : !t, tg = set('tola_g', 6);
   return `<div class="card ${out ? 'out' : ''}">
-    <div class="p-head"><div><bdi class="p-name">${esc(p.title)}</bdi>${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : ''}${webPill(p)}</div></div>
+    <div class="p-head"><div><bdi class="p-name">${esc(p.title)}</bdi>${isDraft(p) ? ' <span class="pill">مشيول من الموقع</span>' : ''}${webPill(p)}</div></div>
     ${pack ? `<div class="hold">يكفي <b>${b}</b> باكدج. بيتحسب لوحده من تولات ${p.pack_from.map((id) => `<bdi>${esc((prod(id)?.title || '').split(' — ').pop())}</bdi>`).join(' و')}.</div>`
     : `<div class="ctrs">
       <div class="ctr"><span>الجرامات</span><div class="n"><b class="tap" data-a="oilfix" data-id="${p.id}" title="دوس واكتب الجرامات اللي عندك">${g1(p.oil_stock_g)}</b></div></div>
@@ -929,6 +938,7 @@ function muskCard(p, sold) {
       <div class="ctr"><span>أو برفان</span><div class="n"><b>${b}</b></div></div></div>
       <div class="oil"><span>التولة ${g1(tg)} جم · البرفان ${g1(p.oil_g || 15)} جم</span></div>
       <div class="row"><button class="btn sm primary" data-a="oilfix" data-id="${p.id}">اكتب الجرامات</button><button class="btn sm" data-a="oilbuy" data-id="${p.id}">اشترينا مسك (مصروف)</button></div>`}
+    ${webRow(p)}
     <div class="muted">الشهر ده اتباع: ${pack ? `${sold.bottle} باكدج` : `${sold.tola || 0} تولة و${sold.bottle} برفان`}</div>
   </div>`;
 }
@@ -943,7 +953,7 @@ function stockCard(p, sold) {
   const oilTxt = Math.abs(pr.oil - (+p.oil_stock_g || 0)) > 0.01 ? `<s>${g1(p.oil_stock_g)}</s> <span class="pend">${g1(pr.oil)}</span>` : g1(p.oil_stock_g);
   return `<div class="card ${cls}${pr.changed ? ' pending' : ''}">
     <div class="p-head" data-a="open" data-id="${p.id}">
-      <div><bdi class="p-name">${esc(p.title)}</bdi>${p.bottle_price ? ` <bdi class="p-price">${money(p.bottle_price)}</bdi>` : ''} ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مسودة · مش للبيع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${webPill(p)}${stockNote(p)}
+      <div><bdi class="p-name">${esc(p.title)}</bdi>${p.bottle_price ? ` <bdi class="p-price">${money(p.bottle_price)}</bdi>` : ''} ${badge(p)} ${p.best_seller ? '<span class="pill gold">الأكثر مبيعًا</span>' : ''}${p.shop_status === 'LOCAL' ? ' <span class="pill">لسه مش على شوبيفاي</span>' : ''}${isDraft(p) ? ' <span class="pill">مشيول من الموقع</span>' : isArchived(p) ? ' <span class="pill">مؤرشف · مش للبيع</span>' : ''}${p.shop_status === 'GONE' ? ' <span class="pill">اتشال من شوبيفاي</span>' : ''}${p.hidden ? ' <span class="pill">مخفي من القايمة</span>' : ''}${webPill(p)}${stockNote(p)}
 ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
         ${origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}${p.tracked ? '<div class="p-sub">متتبع</div>' : ''}</div>
       <span class="muted">${open ? '▴' : '▾'}</span>
@@ -958,6 +968,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
     </div>
     ${holds(p.id).length ? `<div class="hold">عند: ${holds(p.id).map(([e, q]) => `<button class="chip" data-a="holder" data-id="${p.id}" data-v="${e}"><bdi>${esc(who(e))}</bdi> <b>${q}</b></button>`).join('')}</div>` : ''}
     <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
+    ${webRow(p)}
     ${open ? `<div class="more">
       <div class="g">
         <label>جرامات الزيت في الزجاجة<input type="number" step="0.5" min="0" data-f="oil_g" data-id="${p.id}" value="${p.oil_g ?? ''}"></label>
@@ -1060,7 +1071,7 @@ const availOf = (p, kind = 'bottle') => (!p ? 0 : byG(p) ? muskCan(p, kind) : Ma
 // اختيار العطر بالكتابة: بيدوّر عربي وإنجليزي، وبيوري اللي مش للبيع بلافتة
 function pkLabel(p) {
   const base = esc(p.title) + (origOf(p) ? ' — ' + esc(origOf(p)) : '');
-  if (isDraft(p)) return base + ' <span class="pk-tag">(مسودة - مش للبيع)</span>';
+  if (isDraft(p)) return base + ' <span class="pk-tag">(مشيول من الموقع)</span>';
   if (isArchived(p)) return base + ' <span class="pk-tag">(مؤرشف - مش للبيع)</span>';
   if (p.shop_status === 'GONE') return base + ' <span class="pk-tag">(اتشال من شوبيفاي)</span>';
   if (isOff(p)) return base + ' <span class="pk-tag">(مخفي من القايمة)</span>';
@@ -1069,7 +1080,7 @@ function pkLabel(p) {
 // لافتة حالة العطر جنب اسمه في أي سطر بيع مسجل
 function nameTag(p) {
   if (!p) return '';
-  if (isDraft(p)) return ' <span class="pill">مسودة · مش للبيع</span>';
+  if (isDraft(p)) return ' <span class="pill">مشيول من الموقع</span>';
   if (isArchived(p)) return ' <span class="pill">مؤرشف · مش للبيع</span>';
   if (p.shop_status === 'GONE') return ' <span class="pill">اتشال من شوبيفاي</span>';
   if (isOff(p)) return ' <span class="pill">مخفي من القايمة</span>';
@@ -2125,7 +2136,7 @@ async function shopAction(v) {
   const go = async () => {
     setSync('busy'); const out = $('#shopOut'); if (out) out.textContent = labels[v] + '...';
     try {
-      const r = await API.shop(v, v === 'push' || v === 'track' ? S.products.filter((p) => !byG(p) && p.shop_status !== 'LOCAL' && p.shop_status !== 'GONE').map((p) => p.id) : undefined);
+      const r = await API.shop(v, v === 'push' || v === 'track' ? S.products.filter((p) => !byG(p) && (p.web_mode || 'auto') === 'auto' && p.shop_status !== 'LOCAL' && p.shop_status !== 'GONE').map((p) => p.id) : undefined);
       let msg = '';
       if (v === 'test') msg = 'متوصل بـ ' + r.shop.name + ' (' + r.shop.myshopifyDomain + ')';
       if (v === 'sync') msg = `اتجاب ${r.products} عطر، و${r.matched} اتربط ببيانات الزيت من الشيت${r.gone ? `، و${r.gone} اتشال من Shopify` : ''}.`;
@@ -2247,6 +2258,12 @@ document.addEventListener('click', (e) => {
         closeModal(); run(async () => { await API.rpc('move_holding', { p_id: id, p_from: e0, p_to: f.to.value, p_n: n }); await reload(); toast(`اتنقل ${n} من ${who(e0)} لـ ${who(f.to.value)} ✓`); }); };
       $('#cform').onsubmit = (ev) => { ev.preventDefault(); const n = Math.round(+ev.target.n.value); if (!(n >= 0)) return;
         closeModal(); run(async () => { replaceProduct(await API.rpc('set_holding', { p_id: id, p_holder: e0, p_value: n })); await reload(); queuePush([id]); toast(`جرد ${who(e0)}: بقى ${n} ✓`); }); };
+      break;
+    }
+    case 'webmode': {
+      const p = prod(id); if ((p.web_mode || 'auto') === v) break;
+      const go = () => run(async () => { replaceProduct(await API.rpc('set_web_mode', { p_id: id, p_mode: v })); render(); toast(`${p.title}: ${WEB[v]} ✓ الموقع بيتحدّث خلال دقايق`); });
+      if (v === 'hidden') ask('تشيله من الموقع؟', `<bdi>${esc(p.title)}</bdi> هيختفي من الموقع خالص، ولينكه مش هيفتح. الكمية هنا زي ما هي، وتقدر ترجّعه في أي وقت.`, 'شيله', go, true); else go();
       break;
     }
     case 'setcount': { S.counted?.add(id); const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }

@@ -98,3 +98,11 @@ html[dir=ltr] #yh .yh-nt div:nth-child(1){--x:130px}html[dir=ltr] #yh .yh-nt div
 #yh .yh-nt span{display:block;color:#3a0f12;font:700 15px/1.3 Tajawal,Jost,sans-serif}
 #yh .yh-st{transition:opacity .22s}#yh.leave .yh-st{opacity:0}
 @media(min-width:860px){#yh .yh-nt{inset:18px 50% auto 0}html[dir=rtl] #yh .yh-nt{inset:18px 50% auto 0}}
+/* scent page on phones: details first */
+@media(max-width:759px){
+html body #pm#pm .gimg.fitc img{aspect-ratio:300/var(--ch)!important;height:auto!important;object-fit:cover!important;object-position:50% var(--cy)!important}
+html body #pm#pm .gimg:not(.fitc) img{max-height:46svh!important}
+html body #pm#pm .md{gap:10px!important;padding-top:14px!important}
+#pm .md>.pname,#pm .md>.inspired,#pm .md>.chips{order:-4}#pm .md>.nrow{order:-3}#pm .md>.sizes{order:-2}
+html body #pm#pm .md>.inspired .iby,html body #pm#pm .md>.inspired .ibt{display:inline!important}
+html body #pm#pm .md>.pname,html body #pm#pm .md>.inspired,html body #pm#pm .md>.chips,html body #pm#pm .md>.nrow,html body #pm#pm .md>.sizes{margin-top:0!important;margin-bottom:0!important}}

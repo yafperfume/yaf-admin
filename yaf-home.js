@@ -154,6 +154,9 @@ function look(){if(open()){if(!mine&&location.hash.indexOf("#p-")!==0){try{histo
  if(mine&&Date.now()-user<900&&history.state&&history.state.yafov){mine=false;skip=1;history.back()}}
 document.addEventListener("click",function(e){var t=e.target;if(t&&t.closest&&t.closest("#shade,[data-close],#ybot [data-x],#cbtn"))user=Date.now()},true);
 document.addEventListener("keydown",function(e){if(e.key==="Escape")user=Date.now()},true);
+/* a tap outside the chat only closes it: the tap does not also press what is under it. Scrolling keeps it open */
+document.addEventListener("click",function(e){var yb=$("ybot"),t=e.target;if(!yb||yb.inert||!t||!t.closest||t.closest("#ybot,#cbtn")||ids.some(function(i){var x=$(i);return x&&!(i==="pm"&&document.body.dataset.page==="product")&&x.classList.contains("on")}))return;
+ e.preventDefault();e.stopImmediatePropagation();user=Date.now();window.YBOT&&YBOT.close()},true);
 window.addEventListener("popstate",function(e){setTimeout(function(){try{history.scrollRestoration="auto"}catch(x){}},1500);if(skip){skip=0;e.stopImmediatePropagation();stay();return}
  var was=mine;mine=!!(history.state&&history.state.yafov);if(mine)at=location.href;if(!was||mine||location.href!==at)return;/* a link moved the page: not a Back */
  if(open()){e.stopImmediatePropagation();shut();stay()}else history.back()},true);

@@ -143,17 +143,19 @@ hide();back=null;if(/#(bot|chat)$/.test(location.hash))show();
 });
 
 /* the phone's Back button closes what is open (scent, bag, search, menu, contact, chat) instead of leaving the page */
-(function(){var ids=["pm","bag","sr","mnav","cbub"],$=function(i){return document.getElementById(i)},mine=!!(history.state&&history.state.yafov),skip=0,user=0,at=location.href;
+(function(){var ids=["pm","bag","sr","mnav","cbub"],$=function(i){return document.getElementById(i)},mine=!!(history.state&&history.state.yafov),skip=0,user=0,at=location.href,y=0;
+/* stay where the shopper was, some pages jump to the top on Back */
+function stay(){[0,60,160].forEach(function(t){setTimeout(function(){if(!open()&&Math.abs(scrollY-y)>2)window.scrollTo({top:y,left:0,behavior:"instant"})},t)})}
 function open(){var pp=document.body.dataset.page==="product",yb=$("ybot");return ids.some(function(i){var e=$(i);return e&&!(pp&&i==="pm")&&e.classList.contains("on")})||!!(yb&&!yb.inert)}
 function shut(){var yb=$("ybot"),pp=document.body.dataset.page==="product";if(yb&&!yb.inert&&window.YBOT&&YBOT.close)YBOT.close();
  if(pp){["bag","sr","mnav"].forEach(function(i){var e=$(i);e&&e.classList.remove("on")});$("shade")&&$("shade").classList.remove("on")}else window.__YB&&__YB.close()}
-function look(){if(open()){if(!mine&&location.hash.indexOf("#p-")!==0){try{history.pushState({yafov:1},"",location.href);mine=true;at=location.href}catch(e){}}return}
+function look(){if(open()){if(!mine&&location.hash.indexOf("#p-")!==0){try{history.pushState({yafov:1},"",location.href);mine=true;at=location.href;y=scrollY}catch(e){}}return}
  /* closed by hand: take our step back out, so one press of Back still leaves the page */
  if(mine&&Date.now()-user<900&&history.state&&history.state.yafov){mine=false;skip=1;history.back()}}
 document.addEventListener("click",function(e){var t=e.target;if(t&&t.closest&&t.closest("#shade,[data-close],#ybot [data-x],#cbtn"))user=Date.now()},true);
 document.addEventListener("keydown",function(e){if(e.key==="Escape")user=Date.now()},true);
-window.addEventListener("popstate",function(e){if(skip){skip=0;e.stopImmediatePropagation();return}
+window.addEventListener("popstate",function(e){if(skip){skip=0;e.stopImmediatePropagation();stay();return}
  var was=mine;mine=!!(history.state&&history.state.yafov);if(mine)at=location.href;if(!was||mine||location.href!==at)return;/* a link moved the page: not a Back */
- if(open()){e.stopImmediatePropagation();shut()}else history.back()},true);
+ if(open()){e.stopImmediatePropagation();shut();stay()}else history.back()},true);
 function on(){var o=new MutationObserver(look);ids.concat("ybot").forEach(function(i){var e=$(i);e&&o.observe(e,{attributes:true,attributeFilter:["class","inert"]})})}
 if(document.readyState==="complete")on();else window.addEventListener("load",on)})();

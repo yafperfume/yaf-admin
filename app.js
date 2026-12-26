@@ -753,7 +753,7 @@ function vHome() {
 function reqGroups() {
   const g = {};
   for (const r of S.reqs || []) (g[r.kind + '|' + r.wanted] ||= { kind: r.kind, wanted: r.wanted, handle: r.handle, rows: [] }).rows.push(r);
-  const back = (x) => x.kind === 'restock' && (S.products.find((p) => p.handle === x.handle)?.have || 0) > 0;
+  const back = (x) => x.kind === 'restock' && (S.products.find((p) => p.title === x.wanted)?.have || 0) > 0;
   return Object.values(g).map((x) => ({ ...x, back: back(x) })).sort((a, b) => (b.back ? 1 : 0) - (a.back ? 1 : 0) || b.rows.length - a.rows.length);
 }
 function reqCard() {
@@ -771,8 +771,10 @@ function openReqs() {
 }
 
 // ---------- عطور واجهة الموقع ----------
-const siteScents = () => S.products.filter((p) => p.handle && !byG(p) && !isOff(p) && !notForSale(p) && p.bottle_variant);
-const byHandle = (h) => S.products.find((p) => p.handle === h);
+// اسم اللينك الحالي على Shopify (اللي متخزن عندنا ممكن يبقى قديم لو اسم العطر اتغيّر)
+const siteH = (p) => S.site?.handles?.[p.id];
+const siteScents = () => S.products.filter((p) => siteH(p) && !byG(p) && !isOff(p) && !notForSale(p) && p.bottle_variant);
+const byHandle = (h) => S.products.find((p) => siteH(p) === h);
 // صور الواجهة جاهزة للعطور دي. أي عطر جديد محتاج صورة واجهة قبل ما يظهر في الاختيارات
 const HERO_READY = new Set('tornado dominance desert-tonka royal-valley vanilla-addiction white-whisper rose-queen pink-cloud caramel-veil horizon fresh-mode honey-noir green-escape vanguard bare-elegance sand-amber fruit-mirage clean-linen orange-sky sugar-roma maverick loud-luxe cold-suede hibijad don-black ginger-pop lavender-knight addicted-to-you silk-paradox sweet-crime dark-apple soft-cashmere sarai moon-pudding pear-spark tofan sicrocco sugar-palm berry-girl luna-myst azure-island far-lands gilded-oud winners-elixir golden-tale warm-tea legacy obsidian ghaya faros chic nectar'.split(' '));
 function siteCard() {
@@ -787,8 +789,8 @@ function siteCard() {
 }
 function openSite() {
   const d = S.siteEdit;
-  const opts = (sel, ready, auto) => (auto ? `<option value="">تلقائي</option>` : '') + siteScents().filter((p) => !ready || HERO_READY.has(p.handle) || p.handle === sel)
-    .map((p) => `<option value="${esc(p.handle)}" ${p.handle === sel ? 'selected' : ''}>${esc(p.title)}${p.have <= 0 ? ' (خلص)' : ''}</option>`).join('');
+  const opts = (sel, ready, auto) => (auto ? `<option value="">تلقائي</option>` : '') + siteScents().filter((p) => !ready || HERO_READY.has(siteH(p)) || siteH(p) === sel)
+    .map((p) => `<option value="${esc(siteH(p))}" ${siteH(p) === sel ? 'selected' : ''}>${esc(p.title)}${p.have <= 0 ? ' (خلص)' : ''}</option>`).join('');
   const slot = (k, i, auto) => `<label style="grid-template-columns:18px 1fr;align-items:center">${i + 1}<select data-site="${k}" data-i="${i}">${opts(d[k][i] || '', k === 'hero', auto)}</select></label>`;
   openModal(`<h3>عطور أول الموقع</h3><form class="form" id="siteform">
     <p class="muted" style="margin:0">اللي تشيله من هنا بينزل لوحده مع باقي العطور، ومفيش عطر بيظهر مرتين في الصفحة الرئيسية. لو عطر خلص، الموقع بيحط غيره مكانه لحد ما يرجع.</p>
@@ -2599,7 +2601,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'siteform') {
     e.preventDefault(); const b = e.target.querySelector('.primary'); if (b.disabled) return; b.disabled = true; b.textContent = 'بيتحفظ…';
     API.site({ action: 'save', hero: S.siteEdit.hero, picks: S.siteEdit.picks.filter(Boolean) })
-      .then((d) => { S.site = d; closeModal(); render(); toast('اتحفظ. هيظهر على الموقع خلال دقايق.'); })
+      .then((d) => { S.site = { ...S.site, ...d }; closeModal(); render(); toast('اتحفظ. هيظهر على الموقع خلال دقايق.'); })
       .catch((er) => { b.disabled = false; b.textContent = 'حفظ'; toast(er.message); });
     return;
   }

@@ -72,9 +72,9 @@ if("IntersectionObserver"in window)new IntersectionObserver((e,o)=>{if(e.some(x=
 /* v44: the chat bot behind the gold button. Order status and scent requests go to the site-bot function */
 (function(){var B=window.__YB,box=document.getElementById("ybot");if(!B||!box)return;
 const AR=document.documentElement.dir==="rtl",$=i=>document.getElementById(i),API="https://lxjxlgxoqrdxssdpwlug.supabase.co/functions/v1/site-bot",L=(a,e)=>AR?a:e,esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),num=s=>AR?String(s).replace(/\d/g,x=>"٠١٢٣٤٥٦٧٨٩"[x]):String(s);
-const C=window.YAF_CFG||{},FB="https://m.me/"+(C.fb||"61586612447384"),IG="https://ig.me/m/"+(C.ig||"yaf_perfume");
+const C=window.YAF_CFG||{},FB="https://m.me/"+(C.fb||"61586612447384"),IG="https://ig.me/m/"+(C.ig||"yaf_perfume"),TT="https://www.tiktok.com/@"+(C.tt||"yaf_perfume");
 const say=h=>B.say("bot",h),me=t=>B.say("me",esc(t)),ops=a=>'<div class="yb-ops">'+a.map(([k,t,v])=>`<button type="button" data-yb="${k}"${v?` data-v="${esc(v)}"`:""}>${t}</button>`).join("")+"</div>",
-people=()=>`<div class="yb-ops"><a href="${FB}" target="_blank" rel="noopener">Messenger</a><a href="${IG}" target="_blank" rel="noopener">Instagram</a></div>`;
+people=()=>`<div class="yb-ops"><a href="${FB}" target="_blank" rel="noopener">Messenger</a><a href="${IG}" target="_blank" rel="noopener">Instagram</a><a href="${TT}" target="_blank" rel="noopener">TikTok</a></div>`;
 const T={scent:L("عايز عطر يناسبني","Find my scent"),order:L("أوردري فين؟","Where is my order?"),ask:L("عندي سؤال","I have a question"),prob:L("فيه مشكلة في أوردري","Problem with my order"),human:L("كلّم حد مننا","Talk to us"),menu:L("القايمة الرئيسية","Main menu")};
 const Q={
  ship:[L("الشحن بكام وبياخد قد إيه؟","Shipping cost and time"),L("الشحن يبدأ من ٩٥ ج.م، ومجاني من زجاجتين أو أكتر. بيوصل غالبًا من ٣ لـ٥ أيام عمل لكل مصر.","Shipping starts from EGP 95 and is free on 2 bottles or more. It usually arrives within 3 to 5 working days, anywhere in Egypt.")],

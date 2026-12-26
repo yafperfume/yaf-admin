@@ -38,25 +38,11 @@ function go(i){i=(i+S.length)%S.length;if(busy||i===cur||state!=="open")return;c
  const w=stage.clientWidth,h=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(w,h)*.7,Q=[];if(sp.width!==w||sp.height!==h){sp.width=w;sp.height=h}sp.getContext("2d").setTransform(1,0,0,1,0,0);
  for(let k=0;k<20;k++)Q.push({m:1,t:-.5+(Math.random()-.5)*1.6,d:far*(.25+Math.random()*.75),r:34+Math.random()*70,b:Math.random()*220,l:800+Math.random()*400,a:.6+Math.random()*.4});
  for(let k=0;k<70;k++)Q.push({t:-.45+(Math.random()-.5)*1.5,d:far*(.15+Math.random()*.9),r:1.6+Math.random()*1.8,b:Math.random()*280,l:700+Math.random()*600,a:.7+Math.random()*.3,c:col()});spray(Q,1600,x0,y0,w,h)}
-/* ---- one tap: a spray, the scent's notes come out of it, then its page opens by itself ---- */
-const nt=document.createElement("div");nt.className="yh-nt notr";nt.setAttribute("aria-hidden","true");stage.appendChild(nt);let tt=0;
-/* the note photos get their look from .nrow rules, so read it there */
-function icons(k){const t=document.createElement("div");t.className="nrow big";t.style.cssText="position:absolute;visibility:hidden;pointer-events:none";t.innerHTML=k.map(n=>"<span>"+__YB.icon(n)+"</span>").join("");document.body.appendChild(t);const r=[...t.children].map(e=>{const i=e.firstChild;if(i.tagName==="I"){const c=getComputedStyle(i);i.style.backgroundImage=c.backgroundImage;i.style.backgroundSize=c.backgroundSize;i.style.backgroundPosition=c.backgroundPosition;i.style.backgroundColor=c.backgroundColor}else i.loading="eager";return i.outerHTML});t.remove();return r}
-const NT=n=>{const m=typeof NOTE==="object"&&NOTE;return AR&&m&&m[n]||n};
-function reset(){clearTimeout(tt);busy=false;root.classList.remove("notes","leave","hold");const b=bt[cur];b.setAttribute("aria-pressed",false);b.offsetWidth;b.setAttribute("aria-pressed",true)}
-function enter(){clearTimeout(tt);const s=S[cur];if(!window.__YB){location.href=s.u;return}root.classList.add("leave");setTimeout(()=>{__YB.product(s.id);setTimeout(reset,500)},220)}
-function tap(){if(root.classList.contains("leave"))return;if(root.classList.contains("notes")||calm||!window.__YB){enter();return}if(busy)return;
- const p=P.find(x=>x.id===S[cur].id),k=(p&&p.key||"").split("·").map(x=>x.trim()).filter(Boolean).slice(0,3);if(!k.length){enter();return}
- busy=true;const ic=icons(k);nt.innerHTML=k.map((n,i)=>`<div>${ic[i]}<em>${NT(n)}</em></div>`).join("");window.__yafNotes&&__yafNotes();nt.offsetWidth;root.classList.add("notes","hold");
- const w=stage.clientWidth,h=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(w,h)*.5,Q=[];sp.width=w;sp.height=h;
- for(let i=0;i<16;i++)Q.push({m:1,a:.9,t:-.75+(Math.random()-.5)*1.6,d:far*(.2+Math.random()*.8),r:34+Math.random()*60,b:Math.random()*160,l:700+Math.random()*350});
- for(let i=0;i<100;i++)Q.push({a:1,t:-.75+(Math.random()-.5)*1.4,d:far*(.1+Math.random()*.9),r:1.5+Math.random()*1.7,b:Math.random()*200,l:600+Math.random()*500,c:col()});spray(Q,1350,x0,y0,w,h);
- tt=setTimeout(enter,2000)}
 function set(i){cur=i;im.forEach((x,k)=>x.className=k===i?"on":"");bars(i);fill(i)}
 bt.forEach((b,i)=>b.onclick=()=>go(i));
 let px=null,py=0;
 stage.addEventListener("pointerdown",e=>{if(state==="open"){px=e.clientX;py=e.clientY}});
-stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)<12&&Math.abs(v)<12)tap();else if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
+stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
 for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{px=null});
 /* reading or about to press: give the visitor time */
 let ht=0;$("yhIn").addEventListener("pointerdown",()=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),7000)});

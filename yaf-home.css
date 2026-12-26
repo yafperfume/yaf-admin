@@ -3,9 +3,9 @@
 #yh a,#yh button{color:inherit;font:inherit;-webkit-tap-highlight-color:transparent}
 #yh button{background:none;border:0;padding:0;cursor:pointer}
 #yh :focus-visible{outline:2px solid #e9d8b4;outline-offset:3px}
-#yh .yh-st{position:relative;overflow:hidden;height:max(520px,calc(100svh - 99px));touch-action:pan-y;cursor:pointer;background:#c9ab86}
+#yh .yh-st{position:relative;overflow:hidden;height:max(520px,calc(100svh - 99px));touch-action:pan-y;background:#c9ab86}
 #yh .yh-pics{position:absolute;left:50%;bottom:max(0px,calc(246px - 36.7%));transform:translateX(-50%);height:100%;min-width:100%;aspect-ratio:1000/1840}
-#yh .yh-pics img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:50% 60%;opacity:0;will-change:opacity;border-radius:0;-webkit-user-drag:none;user-select:none}
+#yh .yh-pics img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:50% 60%;opacity:0;will-change:opacity,transform;border-radius:0;-webkit-user-drag:none;user-select:none}
 #yh .yh-pics img.on{opacity:1}
 #yh .yh-pics img.in{opacity:1;z-index:1;transition:opacity 1.05s cubic-bezier(.35,0,.25,1)}
 #yh canvas{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
@@ -87,17 +87,10 @@ html body button.notify[data-yreq]{cursor:pointer;font-family:Tajawal,Jost,sans-
 .calc .yc-t b{font-size:15px}
 
 #yhl{background:#33090d;color:#f6e9cf}#yhl a,#yhl button{color:inherit;font-family:inherit;background:none;border:0;cursor:pointer}
-/* tap on the photo: the notes come out of the spray, then the scent opens */
-#yh .yh-nt{position:absolute;z-index:3;inset:14px 0 auto;display:flex;justify-content:center;gap:clamp(18px,6vw,30px);pointer-events:none}
-#yh .yh-nt div{width:78px;text-align:center;opacity:0;transform:translateY(130px) scale(.2)}
-#yh .yh-nt div:nth-child(1){--x:-60px}#yh .yh-nt div:nth-child(2){--x:40px;--d:.1s}#yh .yh-nt div:nth-child(3){--x:130px;--d:.2s}
-html[dir=ltr] #yh .yh-nt div:nth-child(1){--x:130px}html[dir=ltr] #yh .yh-nt div:nth-child(3){--x:-60px}
-#yh.notes .yh-nt div{animation:yhnote .75s cubic-bezier(.2,.9,.25,1) calc(.12s + var(--d,0s)) both}
-@keyframes yhnote{from{opacity:0;transform:translate(var(--x),130px) scale(.2)}45%{opacity:1}to{opacity:1;transform:none}}
-#yh .yh-nt i.ph3,#yh .yh-nt img.nph{display:block!important;width:60px!important;height:60px!important;margin:0 auto 4px!important;border:0!important;border-radius:50%!important;object-fit:cover;box-shadow:0 0 0 2px #f6e9cf,0 4px 12px #3a0f1240!important}
-#yh .yh-nt em{font-style:normal!important;display:block;color:#3a0f12;font:700 15px/1.3 Tajawal,Jost,sans-serif}
-#yh .yh-st{transition:opacity .22s}#yh.leave .yh-st{opacity:0}
-@media(min-width:860px){#yh .yh-nt{inset:18px 50% auto 0}html[dir=rtl] #yh .yh-nt{inset:18px 50% auto 0}}
+/* the photo moves in slowly until the next one takes over; the same animation on .in and .on keeps it from restarting */
+#yh .yh-pics img.on,#yh .yh-pics img.in{animation:yhzoom 7s linear both}
+#yh .yh-pics img{transform-origin:48% 62%}
+@keyframes yhzoom{from{transform:scale(1)}to{transform:scale(1.09)}}
 /* scent page on phones: details first */
 @media(max-width:759px){
 html body #pm#pm .gimg.fitc{height:clamp(250px,36svh,320px)!important;overflow:hidden!important;isolation:isolate}

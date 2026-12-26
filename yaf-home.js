@@ -117,7 +117,7 @@ function route(t){const s=t.toLowerCase().replace(/[أإآ]/g,"ا").replace(/ة/
 window.YBOT={scent,open:show,close:hide,request:reqId,
  /* the finder has no such scent: offer a special request after its answer */
  miss(t){last=bare(String(t)).slice(0,60);clearTimeout(ft);ft=setTimeout(()=>say(L("تحب تطلبه مننا طلب خاص؟","Want to send us a special request?")+ops([["special",L("اطلب: ","Request: ")+"<bdi>"+esc(last)+"</bdi>",last],["human",T.human]])),700)}};
-function reqId(id){const p=P.find(x=>x.id===id),s=(window.SHOP||{})[id];if(!p||!s)return;show(1);me(L("عايز ","I want ")+p.n);want("restock",s.h,p.n)}
+function reqId(id){const p=P.find(x=>x.id===id),s=(window.SHOP||{})[id];if(!p||!s)return;show(1);me(L("عايز ","I want ")+p.n);want("restock",s.b,p.n)}
 let first=true,back=null;
 function show(quiet){back=document.activeElement;try{B.close()}catch(e){}box.classList.add("on");box.removeAttribute("inert");$("cbtn").setAttribute("aria-expanded","true");if(first){first=false;$("flog").innerHTML="";quiet===1||menu()}setTimeout(()=>box.querySelector("[data-x]").focus({preventScroll:true}),60)}
 function hide(){box.classList.remove("on");box.setAttribute("inert","");$("cbtn").setAttribute("aria-expanded","false");if(back&&back.focus)try{back.focus({preventScroll:true})}catch(e){}}
@@ -132,7 +132,7 @@ const day=d=>{const[y,m,k]=d.split("-");return num(+k+"/"+ +m)};
 box.addEventListener("submit",async e=>{const f=e.target.closest("form[data-f]");if(!f)return;e.preventDefault();const er=f.querySelector(".yb-e"),bn=f.querySelector("button"),bad=t=>{er.textContent=t;er.hidden=false;bn.disabled=false};er.hidden=true;
  const lat=s=>s.replace(/[٠-٩]/g,x=>"٠١٢٣٤٥٦٧٨٩".indexOf(x)),ph=lat(f.p.value).replace(/\D/g,"").replace(/^(0020|20)(?=1)/,"").replace(/^0/,"");
  const n=f.n&&lat(f.n.value).replace(/\D/g,"");if(f.n&&!/^\d{3,8}$/.test(n))return bad(L("اكتب رقم الأوردر، أرقام بس.","Enter the order number, digits only."));if(!/^1[0125]\d{8}$/.test(ph))return bad(L("رقم التليفون لازم يبقى 11 رقم ويبدأ بـ01.","The phone should be 11 digits starting with 01."));
- bn.disabled=true;const r=await post(f.dataset.f==="order"?{do:"order",number:n,phone:ph}:f.dataset.k==="restock"?{do:"restock",handle:f.dataset.v,phone:ph}:{do:"special",name:f.dataset.v,phone:ph});
+ bn.disabled=true;const r=await post(f.dataset.f==="order"?{do:"order",number:n,phone:ph}:f.dataset.k==="restock"?{do:"restock",v:f.dataset.v,phone:ph}:{do:"special",name:f.dataset.v,phone:ph});
  if(r.error==="slow")return bad(L("جربت كذا مرة. استنى ربع ساعة، أو كلّمنا.","Too many tries. Wait 15 minutes, or message us."));if(r.error)return bad(L("حصلت مشكلة، جرّب تاني كمان شوية.","Something went wrong. Try again in a moment."));
  if(f.dataset.f==="want"){f.replaceWith(Object.assign(document.createElement("div"),{className:"yb-st",textContent:L("طلبك وصلنا.","We got your request.")}));say(L("هنكلمك على رقمك أول ما يكون فيه جديد. تحب تشوف حاجة تانية؟","We will contact you as soon as there is news. Anything else?")+ops([["scent",L("عطر قريب منه","Something similar")],["menu",T.menu]]));return}
  bn.disabled=false;const m=[["menu",T.menu]];

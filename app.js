@@ -79,7 +79,7 @@ function supaApi() {
     },
     async load() {
       const since = new Date(); since.setMonth(since.getMonth() - 13); since.setDate(1);
-      const [p, st, mo, o, lg, mb, pu, sh, hd, cn, fx] = await Promise.all([
+      const [p, st, mo, o, lg, mb, pu, sh, hd, cn, fx, rq] = await Promise.all([
         sb.from('products').select('*').order('title'),
         sb.from('settings').select('*'),
         sb.from('months').select('*'),
@@ -91,9 +91,10 @@ function supaApi() {
         sb.from('holdings').select('*').gt('qty', 0),
         sb.from('stock_log').select('product_id').in('what', ['have', 'count']).limit(4000),
         sb.from('fixed_costs').select('*').order('sort').order('id'),
+        sb.from('scent_requests').select('*').is('done_at', null).order('created_at', { ascending: false }).limit(200),
       ]);
       return { products: ok(p), settings: ok(st), months: ok(mo), orders: ok(o), log: ok(lg), members: ok(mb), purchases: ok(pu), sheets: ok(sh), holdings: hd.error ? [] : hd.data,
-        counted: cn.error ? [] : [...new Set((cn.data || []).map((r) => r.product_id))], fixed: fx.error ? null : fx.data };
+        counted: cn.error ? [] : [...new Set((cn.data || []).map((r) => r.product_id))], fixed: fx.error ? null : fx.data, reqs: rq.error ? [] : rq.data };
     },
     async saveFixed(row) {
       if (row.id) return ok(await sb.from('fixed_costs').update({ name: row.name, amount: row.amount, updated_at: new Date().toISOString() }).eq('id', row.id).select().single());
@@ -115,6 +116,12 @@ function supaApi() {
       if (data?.error) throw new Error(data.error);
       return data;
     },
+    async site(body) { // عطور واجهة الموقع (متخزنة على Shopify)
+      const { data, error } = await sb.functions.invoke('site-home', { body });
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (_) {} throw new Error(msg); }
+      return data;
+    },
+    async reqDone(ids) { ok(await sb.from('scent_requests').update({ done_at: new Date().toISOString() }).in('id', ids)); },
     subscribe(cb) {
       sb.channel('yaf')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, cb)
@@ -348,6 +355,7 @@ async function reload() {
   S.log = d.log || [];
   S.purchases = d.purchases || [];
   S.sheets = d.sheets || [];
+  S.reqs = d.reqs || [];
   S.fixed = d.fixed; // null = الجدول مش موجود، نرجع للرقم الواحد
   S.members = Object.fromEntries((d.members || []).map((m) => [m.email.toLowerCase(), m.name]));
   S.counted = new Set(d.counted || []);
@@ -738,7 +746,66 @@ function vHome() {
   const orders = S.orders.length
     ? `<h2>آخر الأوردرات</h2><div class="ogrid">${S.orders.slice(0, 4).map(orderCard).join('')}</div>`
     : '';
-  return `${setup}${sheetTodoCard(false)}${shelf}${needCard}${stats}${week}${orders}${logCard}`;
+  return `${setup}${sheetTodoCard(false)}${reqCard()}${shelf}${siteCard()}${needCard}${stats}${week}${orders}${logCard}`;
+}
+
+// ---------- طلبات العطور من بوت الموقع ----------
+function reqGroups() {
+  const g = {};
+  for (const r of S.reqs || []) (g[r.kind + '|' + r.wanted] ||= { kind: r.kind, wanted: r.wanted, handle: r.handle, rows: [] }).rows.push(r);
+  const back = (x) => x.kind === 'restock' && (S.products.find((p) => p.handle === x.handle)?.have || 0) > 0;
+  return Object.values(g).map((x) => ({ ...x, back: back(x) })).sort((a, b) => (b.back ? 1 : 0) - (a.back ? 1 : 0) || b.rows.length - a.rows.length);
+}
+function reqCard() {
+  const g = reqGroups(); if (!g.length) return '';
+  return `<div class="card need"><div class="row nhead"><b>عملاء طالبين عطور</b><span class="grow"></span><span class="muted">${S.reqs.length} طلب</span></div>
+    <div class="list">${g.slice(0, 4).map((x) => `<div class="nrow"><span class="n-info"><bdi class="p-name">${esc(x.wanted)}</bdi>${x.back ? '<span class="pill ok">رجع متاح</span>' : x.kind === 'special' ? '<span class="pill warn">مش عندنا</span>' : ''}</span><span class="n-num">${x.rows.length}</span></div>`).join('')}</div>
+    <div class="row nfoot"><span class="grow"></span><button class="btn sm" data-a="reqs">شوف الأرقام</button></div></div>`;
+}
+function openReqs() {
+  const g = reqGroups();
+  openModal(`<div class="row"><h3 class="grow" style="margin:0">عملاء طالبين عطور</h3><button class="btn sm" data-a="close">قفل</button></div>
+    <p class="muted">كلّم العميل وبعدها دوس «اتكلمنا» عشان الطلب يتشال من هنا.</p>
+    ${g.map((x) => `<div class="card" style="margin-bottom:10px"><div class="row"><b class="grow"><bdi>${esc(x.wanted)}</bdi></b>${x.back ? '<span class="pill ok">رجع متاح</span>' : `<span class="pill warn">${x.kind === 'special' ? 'مش عندنا' : 'خلصان'}</span>`}</div>
+      ${x.rows.map((r) => `<div class="nrow"><span class="n-info"><a href="tel:${esc(r.phone)}" dir="ltr">${esc(r.phone)}</a> <span class="muted">${new Date(r.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })}</span></span><a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/2${esc(r.phone)}">واتساب</a><button class="btn sm" data-a="reqdone" data-id="${r.id}">اتكلمنا</button></div>`).join('')}</div>`).join('') || '<p>مفيش طلبات دلوقتي.</p>'}`, false);
+}
+
+// ---------- عطور واجهة الموقع ----------
+const siteScents = () => S.products.filter((p) => p.handle && !byG(p) && !isOff(p) && !notForSale(p) && p.bottle_variant);
+const byHandle = (h) => S.products.find((p) => p.handle === h);
+// صور الواجهة جاهزة للعطور دي. أي عطر جديد محتاج صورة واجهة قبل ما يظهر في الاختيارات
+const HERO_READY = new Set('tornado dominance desert-tonka royal-valley vanilla-addiction white-whisper rose-queen pink-cloud caramel-veil horizon fresh-mode honey-noir green-escape vanguard bare-elegance sand-amber fruit-mirage clean-linen orange-sky sugar-roma maverick loud-luxe cold-suede hibijad don-black ginger-pop lavender-knight addicted-to-you silk-paradox sweet-crime dark-apple soft-cashmere sarai moon-pudding pear-spark tofan sicrocco sugar-palm berry-girl luna-myst azure-island far-lands gilded-oud winners-elixir golden-tale warm-tea legacy obsidian ghaya faros chic nectar'.split(' '));
+function siteCard() {
+  if (DEMO) return '';
+  if (!S.site && !S.siteBusy) {
+    S.siteBusy = true;
+    API.site({ action: 'get' }).then((d) => { S.site = d; }).catch((e) => { S.site = { err: e.message }; }).finally(() => { S.siteBusy = false; if (S.view === 'home') render(); });
+  }
+  const names = S.site?.hero?.map((h) => { const p = byHandle(h); return `<bdi>${esc(p?.title || h)}</bdi>${p && p.have <= 0 ? ' <span class="pill bad">خلص</span>' : ''}`; }).join('، ');
+  return `<div class="card"><div class="row"><b class="grow">عطور أول الموقع</b><button class="btn sm" data-a="siteedit" ${S.site?.hero ? '' : 'disabled'}>غيّرهم</button></div>
+    <p class="muted" style="margin:6px 0 0">${S.site?.err ? 'مش قادر أقراهم دلوقتي: ' + esc(S.site.err) : names || 'بيتحمّل…'}</p></div>`;
+}
+function openSite() {
+  const d = S.siteEdit;
+  const opts = (sel, ready, auto) => (auto ? `<option value="">تلقائي</option>` : '') + siteScents().filter((p) => !ready || HERO_READY.has(p.handle) || p.handle === sel)
+    .map((p) => `<option value="${esc(p.handle)}" ${p.handle === sel ? 'selected' : ''}>${esc(p.title)}${p.have <= 0 ? ' (خلص)' : ''}</option>`).join('');
+  const slot = (k, i, auto) => `<label style="grid-template-columns:18px 1fr;align-items:center">${i + 1}<select data-site="${k}" data-i="${i}">${opts(d[k][i] || '', k === 'hero', auto)}</select></label>`;
+  openModal(`<h3>عطور أول الموقع</h3><form class="form" id="siteform">
+    <p class="muted" style="margin:0">اللي تشيله من هنا بينزل لوحده مع باقي العطور، ومفيش عطر بيظهر مرتين في الصفحة الرئيسية. لو عطر خلص، الموقع بيحط غيره مكانه لحد ما يرجع.</p>
+    <b>الواجهة، بالترتيب</b>${[0, 1, 2, 3, 4].map((i) => slot('hero', i)).join('')}
+    <b>اختياراتنا</b><p class="muted" style="margin:0">«تلقائي» يعني الموقع يختار. على الكمبيوتر بيظهر أول ٤ بس.</p>${[0, 1, 2, 3, 4, 5].map((i) => slot('picks', i, true)).join('')}
+    <div class="row"><span class="grow"></span><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary">حفظ</button></div></form>`, false);
+}
+// لو العطر مختار في مكان تاني، الاتنين يبدّلوا مع بعض بدل ما يتكرر
+function siteSwap(k, i, v) {
+  const d = S.siteEdit, old = d[k][i] || '';
+  for (const kk of v ? ['hero', 'picks'] : []) {
+    const j = d[kk].findIndex((h, n) => h === v && !(kk === k && n === i));
+    if (j < 0) continue;
+    if (kk === 'hero' && !HERO_READY.has(old)) { toast('العطر ده في الواجهة. غيّره من فوق الأول.'); openSite(); return; }
+    d[kk][j] = old;
+  }
+  d[k][i] = v; openSite();
 }
 
 function holderTotals() {
@@ -2478,6 +2545,9 @@ document.addEventListener('click', (e) => {
     case 'close': closeModal(); break;
     case 'shop': shopAction(v); break;
     case 'logall': openLog(); break;
+    case 'reqs': openReqs(); break;
+    case 'reqdone': run(async () => { await API.reqDone([+id]); S.reqs = S.reqs.filter((r) => r.id !== +id); render(); openReqs(); toast('تمام'); }); break;
+    case 'siteedit': S.siteEdit = { hero: [0, 1, 2, 3, 4].map((i) => S.site.hero[i] || ''), picks: [0, 1, 2, 3, 4, 5].map((i) => S.site.picks?.[i] || '') }; openSite(); break;
     case 'sheetdl': run(async () => {
       const f = S.sheets.find((x) => x.id == id);
       const url = await API.sheetUrl(f);
@@ -2501,6 +2571,7 @@ document.addEventListener('input', (e) => {
   if (t.closest('#oform')) { if (t.dataset.i === 'u' || t.name === 'discount') t.dataset.touched = '1'; if (t.dataset.i === 'k' || t.dataset.i === 'p') { const u = t.closest('.item-row').querySelector('[data-i=u]'); delete u.dataset.touched; } calcForm(); }
 });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.site) { siteSwap(e.target.dataset.site, +e.target.dataset.i, e.target.value); return; }
   const t = e.target;
   if (t.form?.id === 'oform' && t.name === 'source') {
     const f = t.form, sel = f.elements.status, was = f.dataset.wasHand === '1';
@@ -2525,6 +2596,13 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('toggle', (e) => { if (e.target.id === 'planDet') S.planOpen = e.target.open; if (e.target.id === 'whoSug') S.whoSugOpen = e.target.open; }, true);
 document.addEventListener('submit', (e) => {
+  if (e.target.id === 'siteform') {
+    e.preventDefault(); const b = e.target.querySelector('.primary'); if (b.disabled) return; b.disabled = true; b.textContent = 'بيتحفظ…';
+    API.site({ action: 'save', hero: S.siteEdit.hero, picks: S.siteEdit.picks.filter(Boolean) })
+      .then((d) => { S.site = d; closeModal(); render(); toast('اتحفظ. هيظهر على الموقع خلال دقايق.'); })
+      .catch((er) => { b.disabled = false; b.textContent = 'حفظ'; toast(er.message); });
+    return;
+  }
   if (e.target.id === 'eform') {
     e.preventDefault();
     const f = e.target, kind = f.kind.value;

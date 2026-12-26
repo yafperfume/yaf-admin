@@ -78,7 +78,7 @@ html[dir=rtl] #ybot .yb-f input{text-align:right}
 #ybot .yb-st{display:block;font-size:17px;font-weight:700;color:var(--tx);margin-bottom:2px}
 #ybot .frc span button.yreq{width:auto;height:34px;padding:0 14px;border-radius:99px;font:600 13px/1 Tajawal,Jost,sans-serif;border:1px solid #b8955a}
 #ybot .frc span{gap:8px}
-body:has(#ybot.on) #cbub#cbub{clip-path:inset(100%)}
+html.yh-top body[data-page=home] #cbub#cbub:not(.on),body:has(#ybot.on) #cbub#cbub{clip-path:inset(100%)}
 @media(min-width:760px){#ybot{inset:auto auto 20px 20px;width:400px;height:min(620px,calc(100vh - 110px));border-radius:22px;transform:translateY(calc(100% + 30px))}html[dir=ltr] #ybot{inset:auto 20px 20px auto}}
 @media(prefers-reduced-motion:reduce){#ybot,#ybot.on{transition:none}}
 html body button.notify[data-yreq]{cursor:pointer;font-family:Tajawal,Jost,sans-serif}

@@ -45,6 +45,7 @@ html[dir=rtl] #yh .yh-pick i::after{transform-origin:100% 50%}
 #yh .yh-st::after{background:linear-gradient(to right,#4a141a00 34%,#4a141a 50%)}
 #yh .yh-in{inset:0 0 0 52%;padding:0 56px;display:grid;align-content:center}
 #yh .yh-h,html[dir=ltr] #yh .yh-h{font-size:clamp(38px,4.4vw,64px)}
+html[dir=ltr] #yh .yh-h{font-size:clamp(28px,3.4vw,54px)}
 #yh .yh-row{margin:16px 0 24px}#yh .yh-cta,#yh .yh-pick{max-width:440px}#yh .yh-pick{margin-top:14px}}
 @media(prefers-reduced-motion:reduce){#yh *,#yh *::after{animation:none!important;transition:none!important}}
 

@@ -13,6 +13,7 @@ const S=H.map(s=>{const p=P.find(x=>x.id===s.id)||{};return{id:s.id,n:p.n||s.n,i
 const ad=n=>AR?String(n).replace(/\d/g,x=>"٠١٢٣٤٥٦٧٨٩"[x])+" ج.م":"EGP "+n;
 const OX=.323,OY=.262,rtl=AR?1:-1;
 S.forEach((s,i)=>{if(!i)return;const m=new Image;m.alt="YAF "+s.n;m.draggable=false;m.decoding="async";pics.appendChild(m)});
+const tip=document.createElement("p");tip.className="yh-tip notr";tip.textContent=AR?"امسح بصباعك":"Wipe with your finger";tip.setAttribute("aria-hidden","true");stage.appendChild(tip);
 const im=[...pics.children].slice(0,S.length);let loaded=false;
 const loadAll=()=>{if(loaded)return;loaded=true;im.forEach((m,i)=>{if(i&&!m.src)m.src=S[i].img})};
 pick.innerHTML=S.map((s,i)=>`<button type="button" aria-label="${s.n}" aria-pressed="${!i}"><i></i></button>`).join("");
@@ -46,18 +47,18 @@ function run(){raf=0;drips=drips.filter(d=>d.l>0&&d.y<h);for(const d of drips){d
 const flow=()=>{if(!raf&&drips.length)raf=requestAnimationFrame(run)};
 function mark(x,y,W,H2){c.drawImage(logo,x,y,W,H2);c.globalCompositeOperation="source-over";c.globalAlpha=.62;c.drawImage(dark,x,y,W,H2);c.globalAlpha=1;c.globalCompositeOperation="destination-out"}
 function write(){const LH=h*.44,LW=logo?LH*dark.width/dark.height:0,x=(w-LW)/2,y=h*.4-LH/2;if(!logo){later(clear,quick?400:1200);return}if(quick){mark(x,y,LW,LH);later(clear,650);return}
- let t0=0,z=0;requestAnimationFrame(function f(n){if(state!=="fog"||touched)return;t0=t0||n;const u=Math.min(1,(n-t0)/1600),e=u*u*(3-2*u);c.save();c.beginPath();const y2=Math.round((LH+8)*e);c.rect(x-4,y-4+z,LW+8,y2-z);z=y2;c.clip();mark(x,y,LW,LH);c.restore();c.globalCompositeOperation="destination-out";if(u<1)requestAnimationFrame(f);else{for(let k=0;k<4;k++)drip(x+LW*(.25+Math.random()*.5),y+LH*(.55+Math.random()*.4));flow();later(clear,2000)}})}
-function open(){cv.style.opacity=0;state="open";drips=[];root.classList.remove("fog");const b=bt[cur];b.setAttribute("aria-pressed",false);b.offsetWidth;b.setAttribute("aria-pressed",true)}
+ let t0=0,z=0;requestAnimationFrame(function f(n){if(state!=="fog")return;t0=t0||n;const u=touched?1:Math.min(1,(n-t0)/1600),e=u*u*(3-2*u);c.save();c.beginPath();const y2=Math.round((LH+8)*e);c.rect(x-4,y-4+z,LW+8,y2-z);z=y2;c.clip();mark(x,y,LW,LH);c.restore();c.globalCompositeOperation="destination-out";if(u<1)requestAnimationFrame(f);else{for(let k=0;k<4;k++)drip(x+LW*(.25+Math.random()*.5),y+LH*(.55+Math.random()*.4));flow();touched||later(clear,4200)}})}
+function open(){cv.style.opacity=0;state="open";drips=[];root.classList.remove("fog","draw");const b=bt[cur];b.setAttribute("aria-pressed",false);b.offsetWidth;b.setAttribute("aria-pressed",true)}
 function clear(){if(state!=="fog")return;state="clearing";let t0=0;const X=w*.4,Y=h*.55,M=Math.hypot(w,h)*1.1;requestAnimationFrame(function f(n){t0=t0||n;const u=Math.min(1,(n-t0)/(quick?850:1100)),R=M*u*u*(3-2*u)+1,g=c.createRadialGradient(X,Y,0,X,Y,R);g.addColorStop(0,"rgba(0,0,0,.5)");g.addColorStop(.6,"rgba(0,0,0,.35)");g.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=g;c.fillRect(0,0,w,h);c.fillStyle="#000";if(u<1)requestAnimationFrame(f);else open()})}
 function set(i){cur=i;im.forEach((x,k)=>x.className=k===i?"on":"");bars(i);fill(i)}
 function fogTo(i){if(busy||state!=="open")return;loadAll();if(!im[i].complete||!im[i].naturalWidth||calm){go(i);return}
- hit.clear();drips=[];touched=false;at0=null;quick=false;state="rising";steam(i);const W=stage.clientWidth,H2=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(W,H2)*.85,Q=[];sp.width=W;sp.height=H2;
+ hit.clear();drips=[];touched=false;at0=null;quick=false;root.classList.remove("wiped");root.classList.add("draw");state="rising";steam(i);const W=stage.clientWidth,H2=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(W,H2)*.85,Q=[];sp.width=W;sp.height=H2;
  for(let k=0;k<40;k++)Q.push({m:1,a:1,t:Math.random()*6.3,d:far*(.15+Math.random()*.8),r:30+Math.random()*80,b:Math.random()*220,l:900+Math.random()*400});for(let k=0;k<110;k++)Q.push({a:1,t:Math.random()*6.3,d:far*(.1+Math.random()*.9),r:1.4+Math.random()*1.8,b:Math.random()*260,l:800+Math.random()*600,c:col()});spray(Q,1600,x0,y0,W,H2);
  root.classList.add("fog");cv.style.opacity=1;setTimeout(()=>{set(i);state="fog";write()},950)}
 bt.forEach((b,i)=>b.onclick=()=>{if(state==="fog"){set(i);clear()}else go(i)});
 const pos=e=>{const r=stage.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};let px=null,py=0;
-stage.addEventListener("pointerdown",e=>{if(state==="fog"){at0=pos(e);touched=true;wipe(...at0,34);later(clear,3300)}else if(state==="open"){px=e.clientX;py=e.clientY}});
-stage.addEventListener("pointermove",e=>{if(!at0||state!=="fog")return;const p=pos(e);line(at0,p,34);if(Math.random()<.1)drip(p[0],p[1]+26);flow();at0=p;later(clear,2400);if(hit.size>75)clear()});
+stage.addEventListener("pointerdown",e=>{if(state==="fog"){at0=pos(e);touched=true;root.classList.add("wiped");try{stage.setPointerCapture(e.pointerId)}catch(x){}const q=at0;requestAnimationFrame(()=>requestAnimationFrame(()=>state==="fog"&&wipe(...q,36)));later(clear,4500)}else if(state==="open"){px=e.clientX;py=e.clientY}});
+stage.addEventListener("pointermove",e=>{if(!at0||state!=="fog")return;const ev=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const k of ev.length?ev:[e]){const p=pos(k);line(at0,p,36);at0=p}if(Math.random()<.07)drip(at0[0],at0[1]+28);flow();later(clear,3500);if(hit.size>95)clear()});
 stage.addEventListener("pointerup",e=>{at0=null;if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)<12&&Math.abs(v)<12)fogTo((cur+1)%S.length);else if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
 for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{at0=null;px=null});
 /* reading or about to press: give the visitor time */

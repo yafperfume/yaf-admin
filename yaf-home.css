@@ -43,7 +43,7 @@ html[dir=rtl] #yh .yh-pick i::after{transform-origin:100% 50%}
 @media(min-width:860px){
 #yh .yh-st{background:#4a141a;min-height:600px}
 #yh .yh-pics{left:0;bottom:0;transform:none;width:50%;min-width:0;aspect-ratio:auto}
-#yh .yh-pics img{object-position:50% 19%}
+#yh .yh-pics img{object-position:50% 28%}
 #yh .yh-st::after{background:linear-gradient(to right,#4a141a00 34%,#4a141a 50%)}
 #yh .yh-in{inset:0 0 0 52%;padding:0 56px;display:grid;align-content:center}
 #yh .yh-h,html[dir=ltr] #yh .yh-h{font-size:clamp(38px,4.4vw,64px)}

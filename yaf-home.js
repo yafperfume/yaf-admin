@@ -42,10 +42,14 @@ function set(i){cur=i;im.forEach((x,k)=>x.className=k===i?"on":"");bars(i);fill(
 bt.forEach((b,i)=>b.onclick=()=>go(i));
 let px=null,py=0;
 stage.addEventListener("pointerdown",e=>{if(state==="open"){px=e.clientX;py=e.clientY}});
-stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
+stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)<12&&Math.abs(v)<12){soft(e);return}if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
 for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{px=null});
 /* reading or about to press: give the visitor time */
-let ht=0;$("yhIn").addEventListener("pointerdown",()=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),7000)});
+let ht=0;const hold=ms=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),ms)};$("yhIn").addEventListener("pointerdown",()=>hold(7000));
+/* a tap on the photo: a small soft puff under the finger, and the photo waits a little. Nothing opens */
+function soft(e){hold(5000);if(busy||calm)return;const g=stage.getBoundingClientRect(),w=stage.clientWidth,h=stage.clientHeight,Q=[];sp.width=w;sp.height=h;
+ for(let i=0;i<5;i++)Q.push({m:1,a:.55,t:-1.57+(Math.random()-.5)*2.2,d:16+Math.random()*34,r:18+Math.random()*20,b:Math.random()*90,l:800+Math.random()*300});
+ for(let i=0;i<22;i++)Q.push({a:.85,t:-1.57+(Math.random()-.5)*2.6,d:18+Math.random()*62,r:1.2+Math.random()*1.3,b:Math.random()*140,l:750+Math.random()*450,c:col()});spray(Q,1300,e.clientX-g.left,e.clientY-g.top,w,h)}
 let wt=0;const next=()=>{clearTimeout(wt);if(state==="open"&&!busy&&vis())go(cur+1);else wt=setTimeout(next,900)};
 pick.addEventListener("animationend",next);if(calm)setInterval(()=>{if(vis())go(cur+1)},6500);
 

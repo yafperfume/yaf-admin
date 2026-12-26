@@ -90,6 +90,7 @@ html body button.notify[data-yreq]{cursor:pointer;font-family:Tajawal,Jost,sans-
 /* the photo moves in slowly until the next one takes over; the same animation on .in and .on keeps it from restarting */
 #yh .yh-pics img.on,#yh .yh-pics img.in{animation:yhzoom 7s linear both}
 #yh .yh-pics img{transform-origin:48% 62%}
+#yh.hold .yh-pics img{animation-play-state:paused!important}
 @keyframes yhzoom{from{transform:scale(1)}to{transform:scale(1.09)}}
 /* scent page on phones: details first */
 @media(max-width:759px){

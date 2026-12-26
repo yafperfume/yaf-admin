@@ -49,11 +49,11 @@ for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{px=
 /* reading or about to press: give the visitor time */
 let ht=0;const hold=ms=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),ms)};$("yhIn").addEventListener("pointerdown",()=>hold(7000));
 /* a tap on the photo: a soft puff under the finger and the scent's three notes; the photo waits. Another tap, or the next photo, puts them away. Nothing opens */
-const nt=document.createElement("div");nt.className="yh-nt notr";nt.setAttribute("aria-hidden","true");stage.appendChild(nt);let nh=0;
+const nt=document.createElement("div");nt.className="yh-nt notr";nt.setAttribute("aria-hidden","true");stage.appendChild(nt);let nh=0,rt=0;
 const NT=n=>AR&&typeof NOTE==="object"&&NOTE&&NOTE[n]||n;
 function away(){clearTimeout(nh);root.classList.remove("notes")}
 function icons(k){const t=document.createElement("div");t.className="nrow big";t.style.cssText="position:absolute;visibility:hidden;pointer-events:none";t.innerHTML=k.map(n=>"<span>"+__YB.icon(n)+"</span>").join("");document.body.appendChild(t);const o=[...t.children].map(e=>{const i=e.firstChild;if(i.tagName==="I"){const c=getComputedStyle(i);i.style.backgroundImage=c.backgroundImage;i.style.backgroundSize=c.backgroundSize}else i.loading="eager";return i.outerHTML});t.remove();return o}
-function soft(e){if(root.classList.contains("notes")){away();root.classList.remove("hold");return}hold(6500);const p=P.find(x=>x.id===S[cur].id),k=(p&&p.key||"").split("·").map(x=>x.trim()).filter(Boolean).slice(0,3);
+function soft(e){if(root.classList.contains("notes")){away();root.classList.remove("hold");return}hold(6500);/* tapped while the photo is changing: wait for the new photo */if(busy){const n=(e.n||0)+1,x={clientX:e.clientX,clientY:e.clientY,n};clearTimeout(rt);if(n<25)rt=setTimeout(()=>soft(x),200);return}const p=P.find(x=>x.id===S[cur].id),k=(p&&p.key||"").split("·").map(x=>x.trim()).filter(Boolean).slice(0,3);
  if(k.length&&!busy&&window.__YB){const ic=icons(k);nt.innerHTML=k.map((n,i)=>`<div>${ic[i]}<em>${NT(n)}</em></div>`).join("");window.__yafNotes&&__yafNotes();nt.offsetWidth;root.classList.add("notes");clearTimeout(nh);nh=setTimeout(away,6200)}
  if(busy||calm)return;const g=stage.getBoundingClientRect(),w=stage.clientWidth,h=stage.clientHeight,Q=[];sp.width=w;sp.height=h;
  for(let i=0;i<5;i++)Q.push({m:1,a:.55,t:-1.57+(Math.random()-.5)*2.2,d:16+Math.random()*34,r:18+Math.random()*20,b:Math.random()*90,l:800+Math.random()*300});

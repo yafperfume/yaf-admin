@@ -6,7 +6,9 @@ B=[5,8,16,20].map(function(n){return'<button data-spd="'+n+'" class="'+(n===S?"o
 return ar?'<div class="calc ar" dir="rtl"><b>هتقعد معاك قد إيه؟</b><div class="cq"><span>رشات في اليوم</span>'+B+'</div><div class="yc-t"><p><span>الزجاجة ٥٠ مل</span><b>حوالي '+D(600/S)+'</b></p><p><span>التستر ١٠ مل</span><b>حوالي '+D(120/S)+'</b></p></div><p class="ctip">'+T[S]+'</p><small>المل الواحد فيه حوالي ١٢ رشة. أحسن أماكن للرش: الرقبة والمعصم والهدوم.</small></div>'
 :'<div class="calc"><b>How long will it last?</b><div class="cq"><span>Sprays a day</span>'+B+'</div><div class="yc-t"><p><span>50 ml bottle</span><b>About '+D(600/S)+'</b></p><p><span>10 ml tester</span><b>About '+D(120/S)+'</b></p></div><p class="ctip">'+T[S]+'</p><small>About 12 sprays per ml. Best places to spray: neck, wrists and clothes.</small></div>'};
 /* note photos cut from YAF's own product photos (Files > yaf-notes-own.webp, 7 x 4 cells of 160px). yaf-app.js fixNotes asks for them first */
-window.YAF_OWN=(function(){var M={"Fig":[0,0],"Coconut":[1,0],"Saffron":[2,0],"Orange Blossom":[3,0],"Lotus":[4,0],"Sand":[5,0],"Honey":[6,0],"Leather":[0,1],"Suede":[1,1],"Amber":[2,1],"Amberwood":[2,1],"Bergamot":[3,1],"Calabrian Bergamot":[3,1],"Woods":[4,1],"Vanilla":[5,1],"Bourbon Vanilla":[5,1],"Cardamom":[6,1],"Oud":[0,2],"Laotian Oud":[0,2],"Peach":[1,2],"Mandarin":[2,2],"Tangerine":[2,2],"Lavender":[3,2],"Berries":[4,2],"Rose":[5,2],"Bulgarian Rose":[5,2],"Hibiscus":[6,2],"Pear":[0,3],"Apple":[1,3],"Lemon":[2,3],"Sicilian Lemon":[2,3],"Mineral":[3,3],"Marine Notes":[3,3],"Tea":[4,3],"Rooibos":[4,3],"Rooibos Tea":[4,3],"Vetiver":[5,3]},U="url(https://cdn.shopify.com/s/files/1/0843/5797/2119/files/yaf-notes-own.webp?v=1)";return function(n){var c=M[n];return c?[U,"700% 400%",(c[0]*100/6).toFixed(3)+"% "+(c[1]*100/3).toFixed(3)+"%"]:null}})();
+window.YAF_OWN=(function(){var M={"Fig":[0,0],"Coconut":[1,0],"Saffron":[2,0],"Orange Blossom":[3,0],"Lotus":[4,0],"Sand":[5,0],"Honey":[6,0],"Leather":[0,1],"Suede":[1,1],"Amber":[2,1],"Amberwood":[2,1],"Bergamot":[3,1],"Calabrian Bergamot":[3,1],"Woods":[4,1],"Vanilla":[5,1],"Bourbon Vanilla":[5,1],"Cardamom":[6,1],"Oud":[0,2],"Laotian Oud":[0,2],"Peach":[1,2],"Mandarin":[2,2],"Tangerine":[2,2],"Lavender":[3,2],"Berries":[4,2],"Rose":[5,2],"Bulgarian Rose":[5,2],"Hibiscus":[6,2],"Pear":[0,3],"Apple":[1,3],"Lemon":[2,3],"Sicilian Lemon":[2,3],"Mineral":[3,3],"Marine Notes":[3,3],"Tea":[4,3],"Rooibos":[4,3],"Rooibos Tea":[4,3],"Vetiver":[5,3]},U="url(https://cdn.shopify.com/s/files/1/0843/5797/2119/files/yaf-notes-own.webp?v=1)";/* second strip (5 cells, YAF's own photos) and free photos (CC0 / public domain) for the notes his photos do not show: [file, size, position] */
+var F="https://cdn.shopify.com/s/files/1/0843/5797/2119/files/",W={"Tonka":0,"Tonka Bean":0,"Pepper":1,"Black Pepper":1,"Brown Sugar":2,"Violet":3,"Cedar":4,"Cedarwood":4},X={"Patchouli":["patchouli.jpg","170%","50% 60%"],"Musk":["musk.jpg","cover","50% 50%"],"White Musk":["musk.jpg","cover","50% 50%"],"Ambergris (Ambroxan)":["ambergris.jpg","cover","50% 50%"],"Ambergris":["ambergris.jpg","cover","50% 50%"],"Birch":["birch.jpg","cover","50% 50%"],"Chestnut":["chestnut.jpg","cover","50% 60%"],"Rum":["rum.jpg","cover","50% 50%"]};
+return function(n){if(n in W)return["url("+F+"yaf-notes-own2.webp?v=1)","500% 100%",W[n]*25+"% 0%"];if(X[n])return["url("+F+"yaf-note-"+X[n][0]+"?v=1&width=300)",X[n][1],X[n][2]];var c=M[n];return c?[U,"700% 400%",(c[0]*100/6).toFixed(3)+"% "+(c[1]*100/3).toFixed(3)+"%"]:null}})();
 document.addEventListener("DOMContentLoaded",function(){
 /* scent page on phones: the photo is cropped to its two bottles so the name, notes and sizes fit the first screen.
    [height of the crop, its position %], measured per photo (width = 300) */
@@ -139,3 +141,19 @@ box.addEventListener("submit",async e=>{const f=e.target.closest("form[data-f]")
 hide();back=null;if(/#(bot|chat)$/.test(location.hash))show();
 })();
 });
+
+/* the phone's Back button closes what is open (scent, bag, search, menu, contact, chat) instead of leaving the page */
+(function(){var ids=["pm","bag","sr","mnav","cbub"],$=function(i){return document.getElementById(i)},mine=!!(history.state&&history.state.yafov),skip=0,user=0;
+function open(){var pp=document.body.dataset.page==="product",yb=$("ybot");return ids.some(function(i){var e=$(i);return e&&!(pp&&i==="pm")&&e.classList.contains("on")})||!!(yb&&!yb.inert)}
+function shut(){var yb=$("ybot"),pp=document.body.dataset.page==="product";if(yb&&!yb.inert&&window.YBOT&&YBOT.close)YBOT.close();
+ if(pp){["bag","sr","mnav"].forEach(function(i){var e=$(i);e&&e.classList.remove("on")});$("shade")&&$("shade").classList.remove("on")}else window.__YB&&__YB.close()}
+function look(){if(open()){if(!mine&&location.hash.indexOf("#p-")!==0){try{history.pushState({yafov:1},"",location.href);mine=true}catch(e){}}return}
+ /* closed by hand: take our step back out, so one press of Back still leaves the page */
+ if(mine&&Date.now()-user<900&&history.state&&history.state.yafov){mine=false;skip=1;history.back()}}
+document.addEventListener("click",function(e){var t=e.target;if(t&&t.closest&&t.closest("#shade,[data-close],.x,#cbtn"))user=Date.now()},true);
+document.addEventListener("keydown",function(e){if(e.key==="Escape")user=Date.now()},true);
+window.addEventListener("popstate",function(e){if(skip){skip=0;e.stopImmediatePropagation();return}
+ var was=mine;mine=!!(history.state&&history.state.yafov);if(!was||mine)return;
+ if(open()){e.stopImmediatePropagation();shut()}else history.back()},true);
+function on(){var o=new MutationObserver(look);ids.concat("ybot").forEach(function(i){var e=$(i);e&&o.observe(e,{attributes:true,attributeFilter:["class","inert"]})})}
+if(document.readyState==="complete")on();else window.addEventListener("load",on)})();

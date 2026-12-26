@@ -100,7 +100,9 @@ html[dir=ltr] #yh .yh-nt div:nth-child(1){--x:130px}html[dir=ltr] #yh .yh-nt div
 @media(min-width:860px){#yh .yh-nt{inset:18px 50% auto 0}html[dir=rtl] #yh .yh-nt{inset:18px 50% auto 0}}
 /* scent page on phones: details first */
 @media(max-width:759px){
-html body #pm#pm .gimg.fitc img{aspect-ratio:300/var(--ch)!important;height:auto!important;object-fit:cover!important;object-position:50% var(--cy)!important}
+html body #pm#pm .gimg.fitc{height:clamp(250px,36svh,320px)!important;overflow:hidden!important;isolation:isolate}
+#pm .gimg.fitc::before{content:"";position:absolute;inset:-24px;z-index:-1;background:var(--bgi) 50% var(--cy)/cover;filter:blur(16px)}
+html body #pm#pm .gimg.fitc img{aspect-ratio:300/var(--ch)!important;height:100%!important;width:auto!important;max-width:none!important;max-height:none!important;margin:0 auto!important;display:block!important;object-fit:cover!important;object-position:50% var(--cy)!important;-webkit-mask-image:linear-gradient(90deg,#0000,#000 13%,#000 87%,#0000);mask-image:linear-gradient(90deg,#0000,#000 13%,#000 87%,#0000)}
 html body #pm#pm .gimg:not(.fitc) img{max-height:46svh!important}
 html body #pm#pm .md{gap:10px!important;padding-top:14px!important}
 #pm .md>.pname,#pm .md>.inspired,#pm .md>.chips{order:-4}#pm .md>.nrow{order:-3}#pm .md>.sizes{order:-2}

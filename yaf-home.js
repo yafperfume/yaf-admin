@@ -8,12 +8,11 @@ return ar?'<div class="calc ar" dir="rtl"><b>هتقعد معاك قد إيه؟</
 document.addEventListener("DOMContentLoaded",function(){
 /* v44: first screen. Scents come from the admin site (shop metafield yaf.home) through window.YAF_HOME */
 (function(){var root=document.getElementById("yh"),H=(window.YAF_HOME||{}).slides||[];if(!root||!H.length||typeof P==="undefined")return;
-const AR=document.documentElement.dir==="rtl",$=i=>document.getElementById(i),calm=matchMedia("(prefers-reduced-motion:reduce)").matches,stage=$("yhStage"),pics=$("yhPics"),row=$("yhRow"),pick=$("yhPick"),go1=$("yhGo"),cv=$("yhFog"),sp=$("yhSpray");
+const AR=document.documentElement.dir==="rtl",$=i=>document.getElementById(i),calm=matchMedia("(prefers-reduced-motion:reduce)").matches,stage=$("yhStage"),pics=$("yhPics"),row=$("yhRow"),pick=$("yhPick"),go1=$("yhGo"),sp=$("yhSpray");
 const S=H.map(s=>{const p=P.find(x=>x.id===s.id)||{};return{id:s.id,n:p.n||s.n,ins:p.ins||"",img:s.img,u:s.u,pr:p.pr||s.pr}});
 const ad=n=>AR?String(n).replace(/\d/g,x=>"٠١٢٣٤٥٦٧٨٩"[x])+" ج.م":"EGP "+n;
 const OX=.323,OY=.262,rtl=AR?1:-1;
 S.forEach((s,i)=>{if(!i)return;const m=new Image;m.alt="YAF "+s.n;m.draggable=false;m.decoding="async";pics.appendChild(m)});
-const tip=document.createElement("p");tip.className="yh-tip notr";tip.textContent=AR?"امسح بصباعك":"Wipe with your finger";tip.setAttribute("aria-hidden","true");stage.appendChild(tip);
 const im=[...pics.children].slice(0,S.length);let loaded=false;
 const loadAll=()=>{if(loaded)return;loaded=true;im.forEach((m,i)=>{if(i&&!m.src)m.src=S[i].img})};
 pick.innerHTML=S.map((s,i)=>`<button type="button" aria-label="${s.n}" aria-pressed="${!i}"><i></i></button>`).join("");
@@ -34,41 +33,30 @@ function go(i){i=(i+S.length)%S.length;if(busy||i===cur||state!=="open")return;c
  const w=stage.clientWidth,h=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(w,h)*.7,Q=[];if(sp.width!==w||sp.height!==h){sp.width=w;sp.height=h}sp.getContext("2d").setTransform(1,0,0,1,0,0);
  for(let k=0;k<20;k++)Q.push({m:1,t:-.5+(Math.random()-.5)*1.6,d:far*(.25+Math.random()*.75),r:34+Math.random()*70,b:Math.random()*220,l:800+Math.random()*400,a:.6+Math.random()*.4});
  for(let k=0;k<70;k++)Q.push({t:-.45+(Math.random()-.5)*1.5,d:far*(.15+Math.random()*.9),r:1.6+Math.random()*1.8,b:Math.random()*280,l:700+Math.random()*600,a:.7+Math.random()*.3,c:col()});spray(Q,1600,x0,y0,w,h)}
-/* ---- mist on the glass ---- */
-let logo=null,dark=null,c,w,h,timer=0,hit=new Set,drips=[],raf=0,touched=false,at0=null,quick=false;const later=(f,ms)=>{clearTimeout(timer);timer=setTimeout(f,ms)};
-const brush=document.createElement("canvas");brush.width=brush.height=128;{const x=brush.getContext("2d"),g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,"#000");g.addColorStop(.62,"rgba(0,0,0,.9)");g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(0,0,128,128)}
-function loadLogo(){return fetch(root.dataset.logo).then(r=>r.text()).then(t=>{const v=(t.match(/viewBox="([^"]+)"/)||[])[1];if(!v)throw 0;const b=v.split(/[\s,]+/).map(Number);t=t.replace(/<svg([^>]*)>/,(m,a)=>"<svg"+a.replace(/\s(width|height)="[^"]*"/g,"")+` width="${b[2]*2}" height="${b[3]*2}">`);const g=new Image;g.src=URL.createObjectURL(new Blob([t],{type:"image/svg+xml"}));return g.decode().then(()=>{logo=g;dark=document.createElement("canvas");dark.width=b[2]*2;dark.height=b[3]*2;const x=dark.getContext("2d");x.drawImage(g,0,0,dark.width,dark.height);x.globalCompositeOperation="source-in";x.fillStyle="#3a0d12";x.fillRect(0,0,dark.width,dark.height)})}).catch(()=>{})}
-function steam(i){w=stage.clientWidth;h=stage.clientHeight;c=fit(cv,w,h,1.5);const r=pics.getBoundingClientRect(),g=stage.getBoundingClientRect(),a=document.createElement("canvas");a.width=20;a.height=26;a.getContext("2d").drawImage(im[i],0,0,20,26);const m=document.createElement("canvas");m.width=80;m.height=104;const y=m.getContext("2d");y.imageSmoothingQuality="high";y.drawImage(a,0,0,80,104);c.imageSmoothingQuality="high";c.drawImage(m,r.left-g.left,r.top-g.top,r.width,r.height);c.fillStyle="rgba(248,232,212,.46)";c.fillRect(0,0,w,h);
- const n=Math.min(1800,w*h/150);for(let k=0;k<n;k++){const X=Math.random()*w,Y=Math.random()*h,q=.5+Math.random()**4*3.6;c.fillStyle="rgba(90,45,35,.17)";c.beginPath();c.arc(X,Y+q*.35,q,0,6.3);c.fill();c.fillStyle="rgba(255,248,236,.55)";c.beginPath();c.arc(X-q*.2,Y-q*.2,q*.55,0,6.3);c.fill()}c.globalCompositeOperation="destination-out"}
-function wipe(x,y,r){c.drawImage(brush,x-r,y-r,r*2,r*2);for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)hit.add(((x+a*r*.6)/w*12|0)+","+((y+b*r*.6)/h*14|0))}
-function line(a,b,r){const d=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,d/(r*.25)|0);for(let k=1;k<=n;k++)wipe(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n,r)}
-function drip(x,y){if(drips.length<16)drips.push({x,y,v:.4+Math.random(),r:2.2+Math.random()*2.6,l:50+Math.random()*150})}
-function run(){raf=0;drips=drips.filter(d=>d.l>0&&d.y<h);for(const d of drips){d.v+=.03*(Math.random()<.9?1:-14*d.v);d.v=Math.max(.15,d.v);d.y+=d.v;d.x+=(Math.random()-.5)*.5;d.l-=d.v;c.beginPath();c.arc(d.x,d.y,d.r,0,6.3);c.fill()}if(drips.length)raf=requestAnimationFrame(run)}
-const flow=()=>{if(!raf&&drips.length)raf=requestAnimationFrame(run)};
-function mark(x,y,W,H2){c.drawImage(logo,x,y,W,H2);c.globalCompositeOperation="source-over";c.globalAlpha=.62;c.drawImage(dark,x,y,W,H2);c.globalAlpha=1;c.globalCompositeOperation="destination-out"}
-function write(){const LH=Math.round(h*.44),LW=logo?LH*dark.width/dark.height:0,x=Math.round((w-LW)/2),y=Math.round(h*.4-LH/2);if(!logo){later(clear,quick?400:1200);return}if(quick){mark(x,y,LW,LH);later(clear,650);return}
- let t0=0,z=0;requestAnimationFrame(function f(n){if(state!=="fog")return;t0=t0||n;const u=touched?1:Math.min(1,(n-t0)/1600),e=u*u*(3-2*u);c.save();c.beginPath();const y2=Math.round((LH+8)*e);c.rect(x-4,y-4+z,LW+8,y2-z);z=y2;c.clip();mark(x,y,LW,LH);c.restore();c.globalCompositeOperation="destination-out";if(u<1)requestAnimationFrame(f);else{for(let k=0;k<4;k++)drip(x+LW*(.25+Math.random()*.5),y+LH*(.55+Math.random()*.4));flow();touched||later(clear,4200)}})}
-function open(){cv.style.opacity=0;state="open";drips=[];root.classList.remove("fog","draw");const b=bt[cur];b.setAttribute("aria-pressed",false);b.offsetWidth;b.setAttribute("aria-pressed",true)}
-function clear(){if(state!=="fog")return;state="clearing";let t0=0;const X=w*.4,Y=h*.55,M=Math.hypot(w,h)*1.1;requestAnimationFrame(function f(n){t0=t0||n;const u=Math.min(1,(n-t0)/(quick?850:1100)),R=M*u*u*(3-2*u)+1,g=c.createRadialGradient(X,Y,0,X,Y,R);g.addColorStop(0,"rgba(0,0,0,.5)");g.addColorStop(.6,"rgba(0,0,0,.35)");g.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=g;c.fillRect(0,0,w,h);c.fillStyle="#000";if(u<1)requestAnimationFrame(f);else open()})}
+/* ---- one tap: a spray, the scent's notes come out of it, then its page opens by itself ---- */
+const nt=document.createElement("div");nt.className="yh-nt notr";nt.setAttribute("aria-hidden","true");stage.appendChild(nt);let tt=0;
+const NT=n=>{const m=typeof NOTE==="object"&&NOTE;return AR&&m&&m[n]||n};
+function reset(){clearTimeout(tt);busy=false;root.classList.remove("notes","leave","hold");const b=bt[cur];b.setAttribute("aria-pressed",false);b.offsetWidth;b.setAttribute("aria-pressed",true)}
+function enter(){clearTimeout(tt);const s=S[cur];if(!window.__YB){location.href=s.u;return}root.classList.add("leave");setTimeout(()=>{__YB.product(s.id);setTimeout(reset,500)},220)}
+function tap(){if(root.classList.contains("leave"))return;if(root.classList.contains("notes")||calm||!window.__YB){enter();return}if(busy)return;
+ const p=P.find(x=>x.id===S[cur].id),k=(p&&p.key||"").split("·").map(x=>x.trim()).filter(Boolean).slice(0,3);if(!k.length){enter();return}
+ busy=true;nt.innerHTML=k.map(n=>`<div>${__YB.icon(n)}<span>${NT(n)}</span></div>`).join("");nt.offsetWidth;root.classList.add("notes","hold");
+ const w=stage.clientWidth,h=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(w,h)*.5,Q=[];sp.width=w;sp.height=h;
+ for(let i=0;i<16;i++)Q.push({m:1,a:.9,t:-.75+(Math.random()-.5)*1.6,d:far*(.2+Math.random()*.8),r:34+Math.random()*60,b:Math.random()*160,l:700+Math.random()*350});
+ for(let i=0;i<100;i++)Q.push({a:1,t:-.75+(Math.random()-.5)*1.4,d:far*(.1+Math.random()*.9),r:1.5+Math.random()*1.7,b:Math.random()*200,l:600+Math.random()*500,c:col()});spray(Q,1350,x0,y0,w,h);
+ tt=setTimeout(enter,2000)}
 function set(i){cur=i;im.forEach((x,k)=>x.className=k===i?"on":"");bars(i);fill(i)}
-function fogTo(i){if(busy||state!=="open")return;loadAll();if(!im[i].complete||!im[i].naturalWidth||calm){go(i);return}
- hit.clear();drips=[];touched=false;at0=null;quick=false;root.classList.remove("wiped");root.classList.add("draw");state="rising";steam(i);const W=stage.clientWidth,H2=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(W,H2)*.85,Q=[];sp.width=W;sp.height=H2;
- for(let k=0;k<40;k++)Q.push({m:1,a:1,t:Math.random()*6.3,d:far*(.15+Math.random()*.8),r:30+Math.random()*80,b:Math.random()*220,l:900+Math.random()*400});for(let k=0;k<110;k++)Q.push({a:1,t:Math.random()*6.3,d:far*(.1+Math.random()*.9),r:1.4+Math.random()*1.8,b:Math.random()*260,l:800+Math.random()*600,c:col()});spray(Q,1600,x0,y0,W,H2);
- root.classList.add("fog");cv.style.opacity=1;setTimeout(()=>{set(i);state="fog";write()},950)}
-bt.forEach((b,i)=>b.onclick=()=>{if(state==="fog"){set(i);clear()}else go(i)});
-const pos=e=>{const r=stage.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};let px=null,py=0;
-stage.addEventListener("pointerdown",e=>{if(state==="fog"){at0=pos(e);touched=true;root.classList.add("wiped");try{stage.setPointerCapture(e.pointerId)}catch(x){}const q=at0;requestAnimationFrame(()=>requestAnimationFrame(()=>state==="fog"&&wipe(...q,36)));later(clear,4500)}else if(state==="open"){px=e.clientX;py=e.clientY}});
-stage.addEventListener("pointermove",e=>{if(!at0||state!=="fog")return;const ev=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const k of ev.length?ev:[e]){const p=pos(k);line(at0,p,36);at0=p}if(Math.random()<.07)drip(at0[0],at0[1]+28);flow();later(clear,3500);if(hit.size>95)clear()});
-stage.addEventListener("pointerup",e=>{at0=null;if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)<12&&Math.abs(v)<12)fogTo((cur+1)%S.length);else if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
-for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{at0=null;px=null});
+bt.forEach((b,i)=>b.onclick=()=>go(i));
+let px=null,py=0;
+stage.addEventListener("pointerdown",e=>{if(state==="open"){px=e.clientX;py=e.clientY}});
+stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,v=e.clientY-py;px=null;if(Math.abs(d)<12&&Math.abs(v)<12)tap();else if(Math.abs(d)>30&&Math.abs(d)>Math.abs(v))go(cur+(d<0?-1:1)*rtl)});
+for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{px=null});
 /* reading or about to press: give the visitor time */
 let ht=0;$("yhIn").addEventListener("pointerdown",()=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),7000)});
 let wt=0;const next=()=>{clearTimeout(wt);if(state==="open"&&!busy&&vis())go(cur+1);else wt=setTimeout(next,900)};
 pick.addEventListener("animationend",next);if(calm)setInterval(()=>{if(vis())go(cur+1)},6500);
-let ow=innerWidth;addEventListener("resize",()=>{if(innerWidth===ow)return;ow=innerWidth;if(state==="fog"||state==="rising"){clearTimeout(timer);state="fog";open()}});
-function start(){if(seen)return;seen=true;(window.requestIdleCallback||setTimeout)(loadAll,{timeout:1500});let had=calm;try{had=had||sessionStorage.getItem("yhMist");sessionStorage.setItem("yhMist","1")}catch(e){}
- if(had){loadLogo();open();return}
- root.classList.add("fog");Promise.all([loadLogo(),im[0].decode().catch(()=>{})]).then(()=>{cv.style.transition="none";quick=true;state="fog";steam(0);cv.style.opacity=1;cv.offsetWidth;cv.style.transition="";let k=0;(function w8(){if(document.querySelector(".intro")&&k++<60)setTimeout(w8,100);else write()})()}).catch(()=>{state="fog";open()})}
+
+function start(){if(seen)return;seen=true;(window.requestIdleCallback||setTimeout)(loadAll,{timeout:1500});state="open";set(0)}
 /* the chat button would sit on the hero buttons, so it waits until they scroll away */
 if("IntersectionObserver"in window)new IntersectionObserver(e=>document.documentElement.classList.toggle("yh-top",e[e.length-1].isIntersecting&&innerWidth<860),{rootMargin:"0px 0px -70px"}).observe(go1);
 if(!im[0].getAttribute("src"))im[0].src=S[0].img;

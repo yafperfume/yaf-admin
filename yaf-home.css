@@ -9,7 +9,6 @@
 #yh .yh-pics img.on{opacity:1}
 #yh .yh-pics img.in{opacity:1;z-index:1;transition:opacity 1.05s cubic-bezier(.35,0,.25,1)}
 #yh canvas{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
-#yh #yhFog{z-index:1;opacity:0;transition:opacity .7s}
 #yh .yh-st::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(#3a0d1200 52%,#3a0d1299 66%,#3a0d12c9 78%,#33090df2)}
 #yh .yh-in{position:absolute;z-index:4;inset:auto 0 0;padding:0 22px 16px;pointer-events:none;text-align:start}
 #yh .yh-in a,#yh .yh-in button{pointer-events:auto}
@@ -35,7 +34,6 @@ html[dir=ltr] #yh .yh-h{font-family:"Playfair Display",serif;font-weight:600;fon
 html[dir=rtl] #yh .yh-pick i::after{transform-origin:100% 50%}
 #yh .yh-pick .past i::after{transform:none}
 #yh .yh-pick [aria-pressed=true] i::after{animation:yhfill 5.2s linear forwards}
-#yh.fog .yh-pick i::after{animation:none!important}
 #yh.hold .yh-pick i::after{animation-play-state:paused!important}
 @keyframes yhfill{to{transform:none}}
 #yhl .yh-lk{display:flex;justify-content:center;gap:28px;padding:8px 16px 10px;background:#33090d}
@@ -89,9 +87,14 @@ html body button.notify[data-yreq]{cursor:pointer;font-family:Tajawal,Jost,sans-
 .calc .yc-t b{font-size:15px}
 
 #yhl{background:#33090d;color:#f6e9cf}#yhl a,#yhl button{color:inherit;font-family:inherit;background:none;border:0;cursor:pointer}
-/* wiping the mist: the finger draws instead of scrolling the page, only while the visitor's own mist is up */
-#yh.draw .yh-st{touch-action:none}
-#yh .yh-tip{position:absolute;z-index:3;inset:8% 0 auto;margin:0;text-align:center;font:700 17px/1.4 Tajawal,Jost,sans-serif;color:#4a141a;opacity:0;pointer-events:none;transition:opacity .4s}
-#yh.draw .yh-tip{opacity:1;transition-delay:.9s}
-#yh.draw.wiped .yh-tip{opacity:0;transition-delay:0s}
-@media(min-width:860px){#yh .yh-tip{inset:8% 50% auto 0}}
+/* tap on the photo: the notes come out of the spray, then the scent opens */
+#yh .yh-nt{position:absolute;z-index:3;inset:14px 0 auto;display:flex;justify-content:center;gap:clamp(18px,6vw,30px);pointer-events:none}
+#yh .yh-nt div{width:78px;text-align:center;opacity:0;transform:translateY(130px) scale(.2)}
+#yh .yh-nt div:nth-child(1){--x:-60px}#yh .yh-nt div:nth-child(2){--x:40px;--d:.1s}#yh .yh-nt div:nth-child(3){--x:130px;--d:.2s}
+html[dir=ltr] #yh .yh-nt div:nth-child(1){--x:130px}html[dir=ltr] #yh .yh-nt div:nth-child(3){--x:-60px}
+#yh.notes .yh-nt div{animation:yhnote .75s cubic-bezier(.2,.9,.25,1) calc(.12s + var(--d,0s)) both}
+@keyframes yhnote{from{opacity:0;transform:translate(var(--x),130px) scale(.2)}45%{opacity:1}to{opacity:1;transform:none}}
+#yh .yh-nt i.ph3,#yh .yh-nt img.nph{display:block!important;width:60px!important;height:60px!important;margin:0 auto 4px!important;border:0!important;border-radius:50%!important;object-fit:cover;box-shadow:0 0 0 2px #f6e9cf,0 4px 12px #3a0f1240!important}
+#yh .yh-nt span{display:block;color:#3a0f12;font:700 15px/1.3 Tajawal,Jost,sans-serif}
+#yh .yh-st{transition:opacity .22s}#yh.leave .yh-st{opacity:0}
+@media(min-width:860px){#yh .yh-nt{inset:18px 50% auto 0}html[dir=rtl] #yh .yh-nt{inset:18px 50% auto 0}}

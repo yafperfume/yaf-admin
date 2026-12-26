@@ -5,6 +5,8 @@ T=ar?{5:"رشة خفيفة، ليك وللي قريب منك.",8:"الثبات �
 B=[5,8,16,20].map(function(n){return'<button data-spd="'+n+'" class="'+(n===S?"on":"")+'">'+(ar?D(n).split(" ")[0]:n)+"</button>"}).join("");
 return ar?'<div class="calc ar" dir="rtl"><b>هتقعد معاك قد إيه؟</b><div class="cq"><span>رشات في اليوم</span>'+B+'</div><div class="yc-t"><p><span>الزجاجة ٥٠ مل</span><b>حوالي '+D(600/S)+'</b></p><p><span>التستر ١٠ مل</span><b>حوالي '+D(120/S)+'</b></p></div><p class="ctip">'+T[S]+'</p><small>المل الواحد فيه حوالي ١٢ رشة. أحسن أماكن للرش: الرقبة والمعصم والهدوم.</small></div>'
 :'<div class="calc"><b>How long will it last?</b><div class="cq"><span>Sprays a day</span>'+B+'</div><div class="yc-t"><p><span>50 ml bottle</span><b>About '+D(600/S)+'</b></p><p><span>10 ml tester</span><b>About '+D(120/S)+'</b></p></div><p class="ctip">'+T[S]+'</p><small>About 12 sprays per ml. Best places to spray: neck, wrists and clothes.</small></div>'};
+/* note photos cut from YAF's own product photos (Files > yaf-notes-own.webp, 7 x 4 cells of 160px). yaf-app.js fixNotes asks for them first */
+window.YAF_OWN=(function(){var M={"Fig":[0,0],"Coconut":[1,0],"Saffron":[2,0],"Orange Blossom":[3,0],"Lotus":[4,0],"Sand":[5,0],"Honey":[6,0],"Leather":[0,1],"Suede":[1,1],"Amber":[2,1],"Amberwood":[2,1],"Bergamot":[3,1],"Calabrian Bergamot":[3,1],"Woods":[4,1],"Vanilla":[5,1],"Bourbon Vanilla":[5,1],"Cardamom":[6,1],"Oud":[0,2],"Laotian Oud":[0,2],"Peach":[1,2],"Mandarin":[2,2],"Tangerine":[2,2],"Lavender":[3,2],"Berries":[4,2],"Rose":[5,2],"Bulgarian Rose":[5,2],"Hibiscus":[6,2],"Pear":[0,3],"Apple":[1,3],"Lemon":[2,3],"Sicilian Lemon":[2,3],"Mineral":[3,3],"Marine Notes":[3,3],"Tea":[4,3],"Rooibos":[4,3],"Rooibos Tea":[4,3],"Vetiver":[5,3]},U="url(https://cdn.shopify.com/s/files/1/0843/5797/2119/files/yaf-notes-own.webp?v=1)";return function(n){var c=M[n];return c?[U,"700% 400%",(c[0]*100/6).toFixed(3)+"% "+(c[1]*100/3).toFixed(3)+"%"]:null}})();
 document.addEventListener("DOMContentLoaded",function(){
 /* scent page on phones: the photo is cropped to its two bottles so the name, notes and sizes fit the first screen.
    [height of the crop, its position %], measured per photo (width = 300) */
@@ -32,7 +34,7 @@ const bars=i=>bt.forEach((b,k)=>{b.className=k<i?"past":"";b.setAttribute("aria-
 const nozzle=()=>{const p=pics.getBoundingClientRect(),s=stage.getBoundingClientRect();return[p.left-s.left+OX*p.width,p.top-s.top+OY*p.height]};
 function spray(P,ms,x0,y0,w,h){const c=sp.getContext("2d");let t0=0;requestAnimationFrame(function f(t){t0=t0||t;const e=t-t0;c.clearRect(0,0,w,h);for(const p of P){const u=(e-p.b)/p.l;if(u<0||u>1)continue;const o=1-(1-u)**3,x=x0+Math.cos(p.t)*p.d*o,y=y0+Math.sin(p.t)*p.d*o+30*u*u;c.globalAlpha=p.a*Math.min(1,u*7)*(1-u);if(p.m){const R=p.r*(.4+o*1.3);c.drawImage(puff,x-R,y-R,R*2,R*2)}else{c.fillStyle=p.c;c.fillRect(x,y,p.r,p.r)}}c.globalAlpha=1;if(e<ms)requestAnimationFrame(f);else c.clearRect(0,0,w,h)})}
 const col=()=>Math.random()<.6?"#b98a3e":"#fff6e2";
-function go(i){i=(i+S.length)%S.length;if(busy||i===cur||state!=="open")return;const a=im[cur],b=im[i];loadAll();if(!b.complete||!b.naturalWidth){b.addEventListener("load",()=>go(i),{once:true});return}
+function go(i){i=(i+S.length)%S.length;if(busy||i===cur||state!=="open")return;root.classList.remove("notes");const a=im[cur],b=im[i];loadAll();if(!b.complete||!b.naturalWidth){b.addEventListener("load",()=>go(i),{once:true});return}
  cur=i;bars(i);row.classList.add("off");setTimeout(()=>{fill(i);row.classList.remove("off")},200);if(calm){a.className="";b.className="on";return}
  busy=true;b.className="in";setTimeout(()=>{a.className="";b.className="on";busy=false},1100);
  const w=stage.clientWidth,h=stage.clientHeight,[x0,y0]=nozzle(),far=Math.hypot(w,h)*.7,Q=[];if(sp.width!==w||sp.height!==h){sp.width=w;sp.height=h}sp.getContext("2d").setTransform(1,0,0,1,0,0);
@@ -46,8 +48,14 @@ stage.addEventListener("pointerup",e=>{if(px===null)return;const d=e.clientX-px,
 for(const n of["pointercancel","pointerleave"])stage.addEventListener(n,()=>{px=null});
 /* reading or about to press: give the visitor time */
 let ht=0;const hold=ms=>{root.classList.add("hold");clearTimeout(ht);ht=setTimeout(()=>root.classList.remove("hold"),ms)};$("yhIn").addEventListener("pointerdown",()=>hold(7000));
-/* a tap on the photo: a small soft puff under the finger, and the photo waits a little. Nothing opens */
-function soft(e){hold(5000);if(busy||calm)return;const g=stage.getBoundingClientRect(),w=stage.clientWidth,h=stage.clientHeight,Q=[];sp.width=w;sp.height=h;
+/* a tap on the photo: a soft puff under the finger and the scent's three notes; the photo waits. Another tap, or the next photo, puts them away. Nothing opens */
+const nt=document.createElement("div");nt.className="yh-nt notr";nt.setAttribute("aria-hidden","true");stage.appendChild(nt);let nh=0;
+const NT=n=>AR&&typeof NOTE==="object"&&NOTE&&NOTE[n]||n;
+function away(){clearTimeout(nh);root.classList.remove("notes")}
+function icons(k){const t=document.createElement("div");t.className="nrow big";t.style.cssText="position:absolute;visibility:hidden;pointer-events:none";t.innerHTML=k.map(n=>"<span>"+__YB.icon(n)+"</span>").join("");document.body.appendChild(t);const o=[...t.children].map(e=>{const i=e.firstChild;if(i.tagName==="I"){const c=getComputedStyle(i);i.style.backgroundImage=c.backgroundImage;i.style.backgroundSize=c.backgroundSize}else i.loading="eager";return i.outerHTML});t.remove();return o}
+function soft(e){if(root.classList.contains("notes")){away();root.classList.remove("hold");return}hold(6500);const p=P.find(x=>x.id===S[cur].id),k=(p&&p.key||"").split("·").map(x=>x.trim()).filter(Boolean).slice(0,3);
+ if(k.length&&!busy&&window.__YB){const ic=icons(k);nt.innerHTML=k.map((n,i)=>`<div>${ic[i]}<em>${NT(n)}</em></div>`).join("");window.__yafNotes&&__yafNotes();nt.offsetWidth;root.classList.add("notes");clearTimeout(nh);nh=setTimeout(away,6200)}
+ if(busy||calm)return;const g=stage.getBoundingClientRect(),w=stage.clientWidth,h=stage.clientHeight,Q=[];sp.width=w;sp.height=h;
  for(let i=0;i<5;i++)Q.push({m:1,a:.55,t:-1.57+(Math.random()-.5)*2.2,d:16+Math.random()*34,r:18+Math.random()*20,b:Math.random()*90,l:800+Math.random()*300});
  for(let i=0;i<22;i++)Q.push({a:.85,t:-1.57+(Math.random()-.5)*2.6,d:18+Math.random()*62,r:1.2+Math.random()*1.3,b:Math.random()*140,l:750+Math.random()*450,c:col()});spray(Q,1300,e.clientX-g.left,e.clientY-g.top,w,h)}
 let wt=0;const next=()=>{clearTimeout(wt);if(state==="open"&&!busy&&vis())go(cur+1);else wt=setTimeout(next,900)};

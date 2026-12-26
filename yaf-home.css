@@ -92,6 +92,14 @@ html body button.notify[data-yreq]{cursor:pointer;font-family:Tajawal,Jost,sans-
 #yh .yh-pics img{transform-origin:48% 62%}
 #yh.hold .yh-pics img{animation-play-state:paused!important}
 @keyframes yhzoom{from{transform:scale(1)}to{transform:scale(1.09)}}
+/* the notes that a tap on the photo shows */
+#yh .yh-nt{position:absolute;z-index:3;inset:14px 0 auto;display:flex;justify-content:center;gap:clamp(16px,5.4vw,28px);pointer-events:none}
+#yh .yh-nt div{width:84px;text-align:center;opacity:0;transform:translateY(14px);transition:opacity .35s,transform .35s}
+#yh.notes .yh-nt div{opacity:1;transform:none;transition:opacity .6s var(--d,.05s),transform .8s cubic-bezier(.22,1,.36,1) var(--d,.05s)}
+#yh .yh-nt div:nth-child(2){--d:.17s}#yh .yh-nt div:nth-child(3){--d:.29s}
+#yh .yh-nt i.ph3,#yh .yh-nt img.nph{display:block!important;width:62px!important;height:62px!important;margin:0 auto 4px!important;border:0!important;border-radius:50%!important;object-fit:cover;box-shadow:0 0 0 2px #f6e9cf,0 4px 12px #3a0f1240!important}
+#yh .yh-nt em{font-style:normal!important;display:block;color:#3a0f12;font:700 15px/1.25 Tajawal,Jost,sans-serif}
+@media(min-width:860px){html body #yh .yh-nt{inset:18px 50% auto 0}}
 /* scent page on phones: details first */
 @media(max-width:759px){
 html body #pm#pm .gimg.fitc{height:clamp(250px,36svh,320px)!important;overflow:hidden!important;isolation:isolate}

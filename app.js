@@ -164,6 +164,7 @@ function demoApi() {
       ['hand_two_pct', 5, 'خصم الزجاجتين إيد بإيد (%)'], ['alcohol_l', 222, 'سعر لتر الكحول'], ['bottle_ml', 50, 'حجم الزجاجة (مل)'],
       ['parts', 138, 'مكونات الزجاجة'], ['tester_ml', 10, 'حجم التستر (مل)'],
       ['tester_parts', 23, 'مكونات التستر — تقدير'], ['tola_g', 6, 'جرامات المسك في التولة'], ['tola_parts', 25, 'قزازة التولة (مع البخاخ)'], ['oil_on_plus', 1, 'زرار + على "عندنا" يخصم زيت (1 = أيوه، 0 = لأ)'],
+      ['rp_refuse', 20, 'ربح العطور: نسبة الرفض %'], ['rp_ad', 150, 'ربح العطور: إعلان الأوردر'], ['rp_infl', 10, 'ربح العطور: زيادة الخامات %'], ['rp_orders', 75, 'ربح العطور: أوردرات الشهر'], ['rp_saved', 0, 'ربح العطور: الأرقام اتأكدت'],
     ].map(([key, value, label]) => ({ key, value, label })),
     months: [], orders: [], log: [], seq: 1, purchases: [], pseq: 1, sheets: [], fseq: 6,
     fixed: [['قسط القرض', 2610], ['اشتراك Claude', 1200], ['المصور', 2000], ['الدومين (1000 في السنة)', 83], ['Shopify', 63]].map(([name, amount], i) => ({ id: i + 1, name, amount, sort: i + 1 })),
@@ -673,10 +674,12 @@ function syncUrl() {
 function render() {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.view));
   const v = $('#view');
-  const fid = ['q', 'sq'].includes(document.activeElement?.id) ? document.activeElement.id : null;
+  const rpi = document.activeElement?.dataset?.rpi;
+  const fid = ['q', 'sq', 'rpq'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const keep = fid ? { s: $('#' + fid).selectionStart } : null;
   v.innerHTML = ({ home: vHome, sell: vSell, stock: vStock, orders: vOrders, expenses: vExpenses, report: vReport, settings: vSettings }[S.view])();
   renderPbar();
+  if (rpi) $('#rp_' + rpi)?.focus();
   if (keep && $('#' + fid)) { $('#' + fid).focus(); $('#' + fid).setSelectionRange(keep.s, keep.s); }
   renderSellBar();
 }
@@ -730,6 +733,7 @@ function vHome() {
     <div class="stat"><span>اتباع الشهر</span><b>${fmt(m.pieces)}</b><small>${money(m.revenue - m.discount)}</small></div>
     <div class="stat"><span>صافي الربح</span><b class="${m.net < 0 ? 'neg' : ''}">${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
     <div class="stat"><span>مستني استلام</span><b>${pend.length || '0'}</b><small>${pend.length ? money(pend.reduce((a, o) => a + (+o.total || 0), 0)) : 'مفيش'}</small></div>
+    ${rpHomeLine()}
   </div>`;
   // كارت المخزون: إجمالي الزجاجات + عند مين + قيمتهم لو اتباعوا (سطرين بالكتير)
   const shelf = `<div class="card shelf2">
@@ -1442,8 +1446,54 @@ function saleAdd(id, k, d) {
   if (!$('#modal').hidden && $('#scheck')) openCheckout();
 }
 
+// ---------- ربح العطور (جوه التقرير): الربح بعد الإعلان والرفض وزيادة الخامات والمصاريف الثابتة ----------
+const RP = { refuse: [20, 0, 90, 'نسبة الرفض', '%'], ad: [150, 0, 100000, 'إعلان الأوردر', 'ج'], infl: [10, 0, 1000, 'زيادة الخامات', '%'], orders: [75, 1, 100000, 'أوردرات الشهر', ''] };
+const RP_SHIP = 120; // شحن الأوردر المرفوض (رايح جاي) علينا
+const RP_NAME = { ok: 'كسبان', warn: 'على الحرف', bad: 'خسران' };
+S.rtab = 'month'; S.rp = {}; S.rpKind = 'one'; S.rpFilt = ''; S.rpq = ''; S.rpOpen = new Set();
+const rpSaved = (k) => set('rp_' + k, RP[k][0]);
+const rpClamp = (k, v) => Math.min(RP[k][2], Math.max(RP[k][1], parseFloat(v) || 0));
+const rpNow = () => Object.fromEntries(Object.keys(RP).map((k) => [k, rpClamp(k, S.rp[k] ?? rpSaved(k))]));
+const rpDirty = () => Object.keys(RP).some((k) => S.rp[k] != null && rpClamp(k, S.rp[k]) !== +rpSaved(k));
+function realProfit(p, x, two) {
+  const r = x.refuse / 100, pack = set('order_pack', 2), price = priceOf(p, 'bottle');
+  const rev = price * (two ? 1.5 : 1), cogs = cost(p, 'bottle') * (two ? 2 : 1), up = cogs * x.infl / 100;
+  const ad = x.ad / (1 - r), ref = r / (1 - r) * (RP_SHIP + pack), fix = fixedTotal() / x.orders;
+  const left = rev - cogs - up - pack - ref - fix, net = left - ad;
+  return { p, rev, cogs, up, pack, ad, ref, fix, net, max: left * (1 - r), k: net < 0 ? 'bad' : net < 50 ? 'warn' : 'ok' };
+}
+const rpList = (x, two) => sellable().filter((p) => !isPack(p) && priceOf(p, 'bottle') > 0).map((p) => realProfit(p, x, two));
+// سطر اللوحة: بالأرقام المحفوظة بس، ولأوردر زجاجة واحدة
+function rpHomeLine() {
+  const n = rpList(Object.fromEntries(Object.keys(RP).map((k) => [k, rpClamp(k, rpSaved(k))])), false).filter((x) => x.k === 'bad').length;
+  return n ? `<a href="#" class="rp-line" data-a="rploss"><span>عطور خسرانة بعد الإعلان والرفض: <b>${n}</b>${set('rp_saved', 0) ? '' : ' <small>(بأرقام افتراضية)</small>'}</span><span>شوفها</span></a>` : '';
+}
+function rpOut() {
+  const two = S.rpKind === 'two', all = rpList(rpNow(), two), q = S.rpq.trim().toLowerCase();
+  const L = all.filter((x) => (!S.rpFilt || x.k === S.rpFilt) && (!q || (x.p.title + ' ' + (origOf(x.p) || '')).toLowerCase().includes(q))).sort((a, b) => a.net - b.net);
+  const li = (a, n) => `<li><span>${a}</span><b dir="ltr">${n < 0 ? '−' : ''}${fmt(Math.abs(n))}</b></li>`;
+  return `<div class="rp-sum">${Object.keys(RP_NAME).map((k) => `<button class="${k}${S.rpFilt === k ? ' on' : ''}" data-a="rpfilt" data-v="${k}" aria-pressed="${S.rpFilt === k}"><b>${all.filter((x) => x.k === k).length}</b>${RP_NAME[k]}</button>`).join('')}</div>
+    <div class="rp-list">${L.map((x) => `<details class="card rp" data-rp="${x.p.id}"${S.rpOpen.has(String(x.p.id)) ? ' open' : ''}><summary><bdi class="rp-n">${esc(x.p.title)}</bdi><b class="rp-v ${x.k}"><span dir="ltr">${x.net < 0 ? '−' : ''}${fmt(Math.abs(x.net))}</span> ج</b>
+      <span class="muted">بيع ${fmt(x.rev)} · تكلفة ${fmt(x.cogs)}</span><span class="muted rp-e">${x.max >= 1 ? `أقصى إعلان ${fmt(Math.floor(x.max))} ج` : 'مايستحملش إعلان'}</span></summary>
+      <ul>${li('سعر البيع', x.rev)}${li(two ? 'تكلفة الزجاجتين' : 'تكلفة الزجاجة', -x.cogs)}${li('زيادة الخامات', -x.up)}${li('تغليف الشحن', -x.pack)}${li('الإعلان', -x.ad)}${li('خسارة المرفوض', -x.ref)}${li('نصيبه من الثابت', -x.fix)}${li('الربح الحقيقي للأوردر', x.net)}</ul></details>`).join('') || '<p class="muted">مفيش عطر هنا.</p>'}</div>`;
+}
+const rpFoot = () => rpDirty() ? '<span class="muted grow">أرقام للتجربة، لسه ماتحفظتش.</span><button class="btn" data-a="rpreset">رجّع المحفوظ</button><button class="btn primary" data-a="rpsave">احفظ</button>'
+  : set('rp_saved', 0) ? '<span class="muted grow">الأرقام محفوظة ✓</span>' : '<span class="muted grow">أرقام افتراضية. حط أرقامك واحفظها.</span><button class="btn primary" data-a="rpsave">احفظ</button>';
+function rpDraw() { if ($('#rpOut')) { $('#rpOut').innerHTML = rpOut(); $('#rpFoot').innerHTML = rpFoot(); } }
+function vRealProfit() {
+  return `<h2>ربح العطور <small>للأوردر الواحد، بعد كل المصاريف</small></h2>
+  <div class="card"><div class="rp-in">${Object.entries(RP).map(([k, c]) => `<label>${c[3]}${c[4] ? ` (${c[4]})` : ''}<input id="rp_${k}" data-rpi="${k}" type="number" inputmode="decimal" step="any" min="${c[1]}" max="${c[2]}" value="${esc(S.rp[k] ?? rpSaved(k))}"></label>`).join('')}</div>
+    <div class="row" id="rpFoot" style="margin-top:10px">${rpFoot()}</div></div>
+  <div class="seg rp-seg"><button class="${S.rpKind === 'one' ? 'on' : ''}" data-a="rpkind" data-v="one">زجاجة واحدة</button><button class="${S.rpKind === 'two' ? 'on' : ''}" data-a="rpkind" data-v="two">زجاجتين بكود FIRST35</button></div>
+  <input id="rpq" type="search" placeholder="دوّر على عطر" aria-label="دوّر على عطر" value="${esc(S.rpq)}" style="margin-top:8px">
+  <div id="rpOut">${rpOut()}</div>
+  <p class="muted">المرفوض بيضيّع ${RP_SHIP} ج شحن وتغليفه وإعلانه، والخسارة متوزعة على اللي استلم. الثابت (${fmt(fixedTotal())} ج) متقسم على أوردرات الشهر اللي استلمت. العميل دافع شحن اللي بيستلمه. "على الحرف" = فاضل أقل من 50 ج.</p>`;
+}
+const rTabs = () => `<div class="seg rp-seg"><button class="${S.rtab === 'month' ? 'on' : ''}" data-a="rtab" data-v="month">الشهر</button><button class="${S.rtab === 'scents' ? 'on' : ''}" data-a="rtab" data-v="scents">ربح العطور</button></div>`;
+
 // ---------- التقرير ----------
 function vReport() {
+  if (S.rtab === 'scents') return rTabs() + vRealProfit();
   const keys = []; const d = new Date(); d.setDate(1);
   for (let i = 0; i < 12; i++) { keys.push(mKey(d)); d.setMonth(d.getMonth() - 1); }
   const firsts = [keys[0]];
@@ -1457,7 +1507,7 @@ function vReport() {
   const sel = S.rmonth, ms = monthSold(sel), st = monthStats(sel);
   const ranked = Object.entries(ms).map(([id, x]) => ({ p: prod(id), n: x.bottle + x.tester, x })).filter((r) => r.p).sort((a, b) => b.n - a.n);
   const none = sellable().filter((p) => !ms[p.id]);
-  return `<h2>التقرير الشهري <small>بالجنيه · الأوردرات اللي اترفضت أو اتلغت مش محسوبة</small></h2>
+  return `${rTabs()}<h2>التقرير الشهري <small>بالجنيه · الأوردرات اللي اترفضت أو اتلغت مش محسوبة</small></h2>
   <div class="tbl-wrap"><table>
     <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">شحن علينا</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td><a href="#" data-a="rmonth" data-v="${r.key}">${mfmt.format(mDate(r.key))}</a></td>
@@ -1857,7 +1907,7 @@ function sheetTodoCard(full) {
     <ul class="vers">${td.map((x) => `<li>${x.t}<div class="p-sub">في الشيت: ${x.where} · ${esc(who(x.l.by_email))} · ${dayLabel(x.l.at)}</div></li>`).join('')}</ul></div>`;
 }
 function vSettings() {
-  const rows = (S.settingsRows || []).filter((s) => !(s.key === 'fixed_default' && S.fixed)).map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
+  const rows = (S.settingsRows || []).filter((s) => !(s.key === 'fixed_default' && S.fixed) && !s.key.startsWith('rp_')).map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
   const L = (S.sheets || [])[0];
   const when = (d) => `${dayLabel(d)} ${tfmt.format(new Date(d))}`;
   return `<h2>شيت التسعير</h2>
@@ -2373,14 +2423,14 @@ async function shopAction(v) {
 // ---------- events ----------
 document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-tab]');
-  if (tab) { S.view = tab.dataset.tab; render(); syncUrl(); scrollTo(0, 0); return; }
+  if (tab) { S.view = tab.dataset.tab; S.rtab = 'month'; render(); syncUrl(); scrollTo(0, 0); return; }
   if (e.target.id === 'modal') { closeModal(); return; }
   if (!e.target.closest('.pk')) document.querySelectorAll('.pk-list').forEach((l) => { l.hidden = true; });
   const el = e.target.closest('[data-a]'); if (!el) return;
   const a = el.dataset.a, id = el.dataset.id, v = el.dataset.v;
   if (el.tagName === 'A') e.preventDefault();
   switch (a) {
-    case 'tab': S.view = v; if (el.dataset.f) S.filter = el.dataset.f; render(); syncUrl(); break;
+    case 'tab': S.view = v; S.rtab = 'month'; if (el.dataset.f) S.filter = el.dataset.f; render(); syncUrl(); break;
     case 'pkpick': {
       const row = el.closest('.item-row'), p = prod(id);
       row.querySelector('[data-i=p]').value = id;
@@ -2505,6 +2555,19 @@ document.addEventListener('click', (e) => {
       ask('مسح المصروف؟', `${esc(x.item)} · ${money(x.total)}${x.added_g > 0 ? `<br>الـ${g1(x.added_g)} جم هيتشالوا من رصيد الزيت.` : ''}`, 'امسح', () => run(async () => { await API.rpc('delete_purchase', { p_id: +id }); await reload(); toast('المصروف اتمسح'); }), true);
       break;
     }
+    case 'rtab': S.rtab = v; render(); break;
+    case 'rploss': S.view = 'report'; S.rtab = 'scents'; S.rp = {}; S.rpKind = 'one'; S.rpFilt = 'bad'; S.rpq = ''; render(); syncUrl(); scrollTo(0, 0); break;
+    case 'rpkind': S.rpKind = v; render(); break;
+    case 'rpfilt': S.rpFilt = S.rpFilt === v ? '' : v; rpDraw(); break;
+    case 'rpreset': S.rp = {}; render(); break;
+    case 'rpsave': el.disabled = true; run(async () => {
+      try {
+        const x = rpNow();
+        for (const k of Object.keys(RP)) if (x[k] !== +rpSaved(k)) { await API.saveSetting('rp_' + k, x[k]); S.settings['rp_' + k] = x[k]; }
+        if (!set('rp_saved', 0)) { await API.saveSetting('rp_saved', 1); S.settings.rp_saved = 1; }
+        S.rp = {}; render(); toast('الأرقام اتحفظت ✓');
+      } finally { el.disabled = false; }
+    }); break;
     case 'expmonth': S.emonth = v; S.view = 'expenses'; render(); break;
     case 'sell': {
       const p = prod(id);
@@ -2562,6 +2625,8 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'sq') { S.sq = t.value; $('#sgrid').outerHTML = sellList(); return; }
   if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
+  if (t.dataset.rpi) { S.rp[t.dataset.rpi] = t.value; rpDraw(); return; }
+  if (t.id === 'rpq') { S.rpq = t.value; rpDraw(); return; }
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }
   if (t.closest('#eform')) { if (t.name === 'unit_price') t.dataset.touched = '1'; if (t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); } calcExp(); return; }
   if (t.dataset.i === 'pq') { pkFilter(t.closest('.item-row'), t.value); return; }
@@ -2596,7 +2661,7 @@ document.addEventListener('change', (e) => {
     await API.saveMonth(row); S.months[k] = row; render(); toast('اتحفظ');
   });
 });
-document.addEventListener('toggle', (e) => { if (e.target.id === 'planDet') S.planOpen = e.target.open; if (e.target.id === 'whoSug') S.whoSugOpen = e.target.open; }, true);
+document.addEventListener('toggle', (e) => { const rid = e.target.dataset?.rp; if (rid) S.rpOpen[e.target.open ? 'add' : 'delete'](rid); if (e.target.id === 'planDet') S.planOpen = e.target.open; if (e.target.id === 'whoSug') S.whoSugOpen = e.target.open; }, true);
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'siteform') {
     e.preventDefault(); const b = e.target.querySelector('.primary'); if (b.disabled) return; b.disabled = true; b.textContent = 'بيتحفظ…';

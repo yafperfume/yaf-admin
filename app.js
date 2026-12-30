@@ -592,6 +592,8 @@ function slowOnes() {
 }
 // الشحن اللي علينا فعلًا في أوردر = تكلفة الشحن ناقص اللي العميل دفعه للشحن (لو التكلفة لسه ماتسجلتش = صفر)
 const netShip = (o) => (o.shipping_cost == null ? 0 : shipCost(o) - (+o.shipping_paid || 0));
+// تغليف الأوردر (شنطة + تغليف) متسجل على كل أوردر وقت البيع، فتغيير الإعداد مايغيّرش القديم
+const packCost = (o) => (o.pack_cost != null ? +o.pack_cost : set('order_pack', 2));
 // حساب الأوردر الواحد: بيعة − تكلفة البضاعة − تغليف − الشحن اللي علينا
 // اتلغى = مفيش حاجة · رفض = الزجاجات رجعت، بس الشحن اتدفع (العميل مادفعش حاجة)
 function orderMoney(o) {
@@ -599,7 +601,7 @@ function orderMoney(o) {
   if (isCostOut(o)) return z;
   if (o.status === 'refused') { const s = shipCost(o); return { ...z, ship: s, cost: s, profit: -s }; }
   if (!OUT(o.status)) return z;
-  const goods = o.items.reduce((a, i) => a + i.qty * (+i.unit_cost || 0), 0), pack = set('order_pack', 2), ship = netShip(o);
+  const goods = o.items.reduce((a, i) => a + i.qty * (+i.unit_cost || 0), 0), pack = packCost(o), ship = netShip(o);
   const sales = (+o.subtotal || 0) - (+o.discount || 0), cost = goods + pack + ship;
   return { sales, goods, pack, ship, cost, profit: sales - cost };
 }
@@ -622,11 +624,11 @@ function planCount() { const w = weekPlan(); return w.length + chances(new Set(w
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
   const out = os.filter((o) => OUT(o.status));
-  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, tolas: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0 };
+  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, tolas: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0, pack: 0 };
   for (const o of out) {
     r.discount += +o.discount || 0;
     r.freeShip += netShip(o); // تكلفة الشحن المسجلة على كل أوردر، ناقص اللي العميل دفعه للشحن
-    r.cogs += set('order_pack', 2);
+    r.cogs += packCost(o); r.pack += packCost(o);
     if (o.status === 'sent') r.pending++;
     for (const it of o.items) {
       r.pieces += it.qty; r[it.kind === 'tester' ? 'testers' : it.kind === 'tola' ? 'tolas' : 'bottles'] += it.qty; if (it.kind === 'tester' && +it.unit_price === 0) r.gifts += it.qty;
@@ -1517,7 +1519,7 @@ function vReport() {
       <td class="num"><a href="#" data-a="expmonth" data-v="${r.key}">${fmt(r.buy)}</a></td></tr>`).join('')}
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
   </table></div>
-  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + ${set('order_pack', 2)} ج تغليف شحن لكل أوردر. تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
+  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + تغليف كل أوردر (الشنطة والتغليف: ${set('order_pack', 2)} ج للأوردرات الجديدة، والقديمة على سعر يومها). تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
   <b>ليه المشتريات (زيت وخامات) مش بتتخصم من صافي الربح؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تكلفة البضاعة" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الكاش في الشهر ده"</b> تحت.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر${st.tolas ? ' · ' + st.tolas + ' تولة' : ''} · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
@@ -1620,7 +1622,7 @@ function profitCard(k) {
   if (!st.orders) return '<div class="card"><b>ربح الشهر</b><p class="muted" style="margin:6px 0 0">لسه مفيش بيع الشهر ده. أول ما أوردر يتسجل، الربح بيتحسب لوحده.</p></div>';
   return `<div class="card profit"><div class="row"><b class="grow">ربح الشهر</b><button class="btn sm" data-tab="report">التفاصيل في التقرير</button></div>
     <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers - st.gifts ? ' و' + (st.testers - st.gifts) + ' تستر' : ''}${st.tolas ? ' و' + st.tolas + ' تولة' : ''} بسعر البيع${st.discount ? ' بعد الخصم' : ''}${st.gifts ? ' <span class="muted">(+ ' + st.gifts + ' تستر هدية ببلاش)</span>' : ''}</span><b>${money(st.revenue - st.discount)}</b></div>${st.pending ? '<p class="muted" style="margin:0">منهم ' + st.pending + ' أوردر لسه "اتبعت" ومااستلمش، ومحسوبين كأنهم اتباعوا. لو رفضوا، اعملهم رفض.</p>' : ''}
-    <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، و${set('order_pack', 2)} ج تغليف لكل أوردر)</span><b>${money(st.cogs)}</b></div>
+    <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، والتغليف ${fmt(st.pack)} ج)</span><b>${money(st.cogs)}</b></div>
     <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
     <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
     <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}${!st.fixedOwn && fixedItems().length ? '<br><span class="muted" style="font-size:12px">الثابتة: ' + fixedLine() + '</span>' : ''}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
@@ -1907,7 +1909,7 @@ function sheetTodoCard(full) {
     <ul class="vers">${td.map((x) => `<li>${x.t}<div class="p-sub">في الشيت: ${x.where} · ${esc(who(x.l.by_email))} · ${dayLabel(x.l.at)}</div></li>`).join('')}</ul></div>`;
 }
 function vSettings() {
-  const rows = (S.settingsRows || []).filter((s) => !(s.key === 'fixed_default' && S.fixed) && !s.key.startsWith('rp_')).map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
+  const rows = (S.settingsRows || []).filter((s) => !(s.key === 'fixed_default' && S.fixed) && !s.key.startsWith('rp_') && s.key !== 'costs_dirty').map((s) => `<label>${esc(s.label || s.key)}<input type="number" step="any" data-s="${s.key}" value="${S.settings[s.key]}"></label>`).join('');
   const L = (S.sheets || [])[0];
   const when = (d) => `${dayLabel(d)} ${tfmt.format(new Date(d))}`;
   return `<h2>شيت التسعير</h2>
@@ -2390,6 +2392,7 @@ function costMsg(r) {
   return m;
 }
 // بعد رفع الشيت أو تعديل الزيت: التكلفة في Shopify تتحدّث لوحدها (من غير ما توقف الشغل)
+const COST_KEYS = new Set(['alcohol_l', 'bottle_ml', 'parts', 'tester_ml', 'tester_parts', 'tola_g', 'tola_parts']);
 async function autoCosts(ids) {
   if (DEMO) return;
   try {
@@ -2654,7 +2657,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'sheetFile' && t.files?.[0]) { const f = t.files[0]; t.value = ''; importSheet(f); }
   if (t.closest('#eform') && t.name === 'product_id') { delete t.form.unit_price.dataset.touched; fillOilPrice(); calcExp(); }
   if (t.dataset.f) run(async () => { const v = t.value === '' ? null : +t.value; replaceProduct(await API.update('products', t.dataset.id, { [t.dataset.f]: v })); await reload(); toast(/oil_(g|price)/.test(t.dataset.f) ? 'اتحفظ · غيّره في الشيت كمان (صفحة العطور)' : 'اتحفظ'); if (/oil_(g|price)|cost_manual/.test(t.dataset.f)) setTimeout(() => autoCosts([t.dataset.id]), 2500); });
-  if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); });
+  if (t.dataset.s) run(async () => { await API.saveSetting(t.dataset.s, +t.value); S.settings[t.dataset.s] = +t.value; toast('اتحفظ'); if (COST_KEYS.has(t.dataset.s)) autoCosts(); });
   if (t.dataset.m) run(async () => {
     const k = t.dataset.m, f = t.dataset.mf, cur = S.months[k] || { month: k + '-01', ads: 0, other: 0 };
     const row = { month: k + '-01', fixed: cur.fixed ?? null, ads: +cur.ads || 0, other: +cur.other || 0, [f]: t.value === '' ? null : +t.value };
@@ -2803,6 +2806,11 @@ async function boot() {
   catch (e) { $('#view').innerHTML = `<div class="empty">مقدرتش أجيب البيانات: ${esc(e.message)}<br>لو الحساب ده مش من الـ3 المسموح لهم، مش هيشوف حاجة.</div>`; }
   restoreCarry();
   API.subscribe(softReload);
+  // إعداد تكلفة اتغيّر من برّه الموقع: حدّث التكلفة على Shopify مرة واحدة
+  if (!DEMO && set('costs_dirty', 0) === 1) (async () => {
+    try { const r = await API.shop('costs'); if (!r.errors?.length) { await API.saveSetting('costs_dirty', 0); S.settings.costs_dirty = 0; } toast(costMsg(r).split('\n')[0]); }
+    catch (e) { toast('مقدرتش أحدّث التكلفة في Shopify: ' + e.message); }
+  })();
 }
 // ---------- refresh: button, pull-down, auto-update ----------
 const MY_V = (document.currentScript && (document.currentScript.src.match(/v=(\d+)/) || [])[1]) || '';

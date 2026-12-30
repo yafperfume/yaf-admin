@@ -439,3 +439,8 @@ body.has-sell .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 .oil-now{display:block}
 .oil-foot{position:sticky;bottom:-18px;background:var(--bg);padding:10px 0 14px}
 .oil .neg,.oil .neg b,.oil-now .neg{color:var(--bad)}
+.fill-oil{display:grid;gap:8px;border:1px solid var(--bd);background:var(--card);border-radius:12px;padding:10px 12px}
+.fill-oil .chk{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--tx)}
+.fill-oil input{width:20px;height:20px;flex:none}
+.fill-note{margin:0;background:var(--okbg);border-radius:10px;padding:10px 12px}
+.seg button.on.wait{background:var(--warnbg);color:var(--warn)}

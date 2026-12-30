@@ -26,6 +26,8 @@ const mfmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'long', year: '
 const mKey = (d) => { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); };
 const mDate = (k) => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1);
 const OUT = (s) => s === 'sent' || s === 'delivered';
+// متحجز من المخزون بس لسه ماخرجش للشحن: مش بيعة لحد ما يتشحن
+const WAIT = (o) => o.status === 'sent' && !!o.to_ship;
 const STATUS = { sent: 'اتبعت', delivered: 'استلم', refused: 'رفض', cancelled: 'اتلغى' };
 const SOURCE = { shopify: 'الموقع', whatsapp: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', hand: 'إيد بإيد', cost_out: 'خرج بسعر التكلفة', quick: 'بيع سريع', other: 'تاني' };
 
@@ -271,6 +273,7 @@ function demoApi() {
         log(p.id, 'have', a.p_delta, g ? 'اتخصم ' + g + ' جم زيت' : null); r = p;
       } else if (fn === 'set_have') { const p = P(a.p_id); const v = Math.max(0, a.p_value); log(p.id, 'count', v - p.have, `كان ${p.have} وبقى ${v}`); p.have = v; r = p; }
       else if (fn === 'adjust_oil') { const p = P(a.p_id); p.oil_stock_g = Math.max(0, p.oil_stock_g + a.p_delta); log(p.id, 'oil', a.p_delta, 'بقى ' + g1(p.oil_stock_g) + ' جم'); r = p; }
+      else if (fn === 'set_to_ship') { const o = D.orders.find((x) => x.id === a.p_order); o.to_ship = a.p_wait; }
       else if (fn === 'set_oil_count') { const p = P(a.p_id); log(p.id, 'oil', a.p_value - (+p.oil_stock_g || 0), 'وزنة'); p.oil_stock_g = a.p_value; p.oil_counted_at = new Date().toISOString(); r = p; }
       else if (fn === 'adjust_have_by') { const p = P(a.p_id), g = a.p_use_oil && a.p_delta > 0 ? (p.oil_g ?? 15) * a.p_delta : 0; p.have = Math.max(0, p.have + a.p_delta); p.oil_stock_g = p.oil_counted_at ? p.oil_stock_g - g : Math.max(0, p.oil_stock_g - g); log(p.id, 'have', a.p_delta, null); r = p; }
       else if (fn === 'create_order') r = mk(a.p);
@@ -292,7 +295,7 @@ function demoApi() {
         if (OUT(o.status) && !OUT(a.p_status)) ids = apply(o, -1);
         if (!OUT(o.status) && OUT(a.p_status)) ids = apply(o, 1);
         log(null, 'status', null, `${label(o)} · ${STATUS[o.status]} ← ${STATUS[a.p_status]}${OUT(o.status) && !OUT(a.p_status) ? ' (الزجاجات رجعت للمخزون)' : ''}`);
-        o.status = a.p_status; r = { touched: ids };
+        o.status = a.p_status; if (o.status !== 'sent') o.to_ship = false; r = { touched: ids };
       } else if (fn === 'update_order') {
         const i = D.orders.findIndex((x) => x.id === a.p_order); const o = D.orders[i]; const before = label(o);
         const ids = OUT(o.status) ? apply(o, -1) : [];
@@ -630,8 +633,8 @@ async function pinPastMonths() {
 function planCount() { const w = weekPlan(); return w.length + chances(new Set(w.map((x) => x.p.id))).length; }
 function monthStats(key) {
   const os = S.orders.filter((o) => mKey(o.created_at) === key && !isCostOut(o)); // «خرج بسعر التكلفة» مش بيعة
-  const out = os.filter((o) => OUT(o.status));
-  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, tolas: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0, pack: 0 };
+  const out = os.filter((o) => OUT(o.status) && !WAIT(o));
+  const r = { key, orders: out.length, pieces: 0, bottles: 0, testers: 0, tolas: 0, revenue: 0, discount: 0, cogs: 0, freeShip: 0, pending: 0, gifts: 0, pack: 0, wait: os.filter(WAIT) };
   for (const o of out) {
     r.discount += +o.discount || 0;
     r.freeShip += netShip(o); // تكلفة الشحن المسجلة على كل أوردر، ناقص اللي العميل دفعه للشحن
@@ -726,7 +729,7 @@ function vHome() {
   const uncounted = S.products.filter((p) => !isCounted(p));
   const nrow = (p) => {
     const h = project(p).have;
-    return `<div class="nrow"><span class="n-info"><span class="n-wrap"><bdi class="p-name">${esc(p.title)}</bdi>${ogDash(p)}${nameTag(p)}</span></span><span class="n-num${h <= 0 ? ' zero' : ''}">${h}</span><button class="btn sm n-btn" data-a="have" data-id="${p.id}" data-d="1">+ عبّينا</button></div>`;
+    return `<div class="nrow"><span class="n-info"><span class="n-wrap"><bdi class="p-name">${esc(p.title)}</bdi>${ogDash(p)}${nameTag(p)}</span></span><span class="n-num${h <= 0 ? ' zero' : ''}">${h}</span><button class="btn sm n-btn" data-a="qfill" data-id="${p.id}">+ عبّينا</button></div>`;
   };
   const needCard = need.length
     ? `<div class="card need"><div class="row nhead"><b>محتاج تعبئة</b><span class="grow"></span><span class="muted">${need.length} عطر</span></div>
@@ -739,21 +742,20 @@ function vHome() {
   const hold = holderTotals().replace(/<br>$/, '');
   // الفلوس: ٣ أرقام، وكل رقم تحته معناه
   const oilVal = S.products.filter((p) => oilCounted(p) || byG(p)).reduce((a, p) => a + Math.max(0, +p.oil_stock_g || 0) * (+p.oil_price || 0), 0);
-  const cash = m.cashIn - m.cashOut, inv = shelfValue() + oilVal, nz = (n) => (n < 0 ? 'neg' : 'pos');
+  const cash = m.cashIn - m.cashOut, waitVal = S.orders.filter(WAIT).reduce((a, o) => a + orderMoney(o).goods, 0), inv = shelfValue() + oilVal + waitVal, nz = (n) => (n < 0 ? 'neg' : 'pos');
   const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(n)}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
   const moneyCard = `<div class="card mcard"><div class="row nhead"><b>${esc(mfmt.format(mDate(k)))}</b><span class="grow"></span><span class="muted">${m.bottles} زجاجة · ${m.orders} أوردر</span></div>
     ${mrow(m.net < 0 ? 'صافي الشهر (خسارة)' : 'صافي الربح', m.net, 'بعد كل المصاريف', [['بعنا بـ', m.revenue - m.discount], ['تكلفة اللي اتباع', -m.cogs], ['شحن علينا', -m.freeShip], ['مصاريف ثابتة', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية', -m.other]])}
     ${mrow('حركة الفلوس', cash, cash < 0 ? 'خرج أكتر من اللي دخل' : 'دخل أكتر من اللي خرج', [['دخل من أوردرات استلمت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['ثابتة وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ['شحن علينا', -m.freeShip]])}
-    ${mrow('فلوسنا في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بسعر التكلفة`, [['زجاجات جاهزة', shelfValue()], ['زيت اتوزن', oilVal]])}
+    ${mrow('فلوسنا في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بسعر التكلفة`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
     ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
   const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
   // محتاج منك: الحاجات اللي بتبوّظ الحساب لو اتنست
-  const miss = oilMissing(), noW = oilList().filter((p) => !oilCounted(p)).length, late = pend.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
+  const miss = oilMissing(), wait = S.orders.filter(WAIT), onWay = pend.filter((o) => !WAIT(o)), late = onWay.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
   const td = [
     miss.length && [`زيت ناقص له فاتورة: ${miss.slice(0, 3).map((p) => `<bdi>${esc(p.title)}</bdi>`).join('، ')}${miss.length > 3 ? ` و${miss.length - 3} كمان` : ''}`, 'شوف', 'data-a="oilall"'],
-    noW && [`${noW} عطر زيته لسه مااتوزنش`, 'اوزن', 'data-a="oilall"'],
-    pend.length && [`${pend.length === 1 ? 'أوردر واحد' : pend.length + ' أوردر'} مستني استلام (${money(pend.reduce((a, o) => a + (+o.total || 0), 0))})${late ? ` · ${late} متأخر` : ''}`, 'شوف', 'data-a="tab" data-v="orders"'],
-    !(+m.ads) && ['مفيش إعلانات متسجلة الشهر ده. لو صرفت، اكتبها', 'اكتب', 'data-a="tab" data-v="report"'],
+    wait.length && [`${wait.length === 1 ? 'أوردر واحد' : wait.length + ' أوردر'} لسه هيتشحن (${money(wait.reduce((a, o) => a + (+o.total || 0), 0))})`, 'شوف', 'data-a="gowait"'],
+    onWay.length && [`${onWay.length === 1 ? 'أوردر واحد' : onWay.length + ' أوردر'} في الطريق (${money(onWay.reduce((a, o) => a + (+o.total || 0), 0))})${late ? ` · ${late} متأخر` : ''}`, 'شوف', 'data-a="tab" data-v="orders"'],
   ].filter(Boolean);
   const todo = td.length ? `<div class="card need"><div class="row nhead"><b>محتاج منك</b><span class="grow"></span><span class="muted">${td.length}</span></div><div class="list">${td.map((x) => `<div class="nrow"><span class="n-info td-t">${x[0]}</span><button class="btn sm" ${x[2]}>${x[1]}</button></div>`).join('')}</div></div>` : '';
   const s7 = sumVals(soldSince(7)), made = filledSince(7);
@@ -1096,7 +1098,8 @@ function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
     return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind !== 'bottle' ? ` <span class="pill">${KIND_AR[i.kind] || i.kind}</span>` : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
   const ps = pStatus(o.id);
-  const seg = ['sent', 'delivered', 'refused', 'cancelled'].map((s) => `<button class="${o.status === s ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="status" data-id="${o.id}" data-v="${s}">${STATUS[s]}</button>`).join('');
+  const w = WAIT(o);
+  const seg = (o.status === 'sent' ? `<button class="${w ? 'on wait' : ''}" data-a="toship" data-id="${o.id}" data-v="1">لسه هيتشحن</button>` : '') + ['sent', 'delivered', 'refused', 'cancelled'].map((s) => `<button class="${o.status === s && !(w && s === 'sent') ? 'on ' + s : ''}${ps === s ? ' pon' : ''}" data-a="${w && s === 'sent' ? 'toship' : 'status'}" data-id="${o.id}" data-v="${w && s === 'sent' ? '0' : s}">${STATUS[s]}</button>`).join('');
   return `<div class="card${ps ? ' pending' : ''}">
     <div class="o-top"><span><b>${esc(o.number || '#' + o.id)}</b> <span class="pill">${SOURCE[o.source] || esc(o.source)}</span> ${o.free_shipping ? '<span class="pill gold">شحن مجاني</span>' : ''}</span>
       <span class="muted">${dfmt.format(new Date(o.created_at))}${sentAge(o)}</span></div>
@@ -1123,7 +1126,7 @@ function profitRows(o) {
   if (m.ship > 0) parts.push('شحن ' + fmt(m.ship)); else if (m.ship < 0) parts.push('العميل دفع شحن زيادة ' + fmt(-m.ship));
   const pct = m.sales > 0 ? Math.round(m.profit / m.sales * 100) + '%' : '';
   return disc + `<div class="o-pr"><div class="row"><span class="muted grow">التكلفة: ${parts.join(' + ')}</span><b>${money(m.cost)}</b></div>
-    <div class="row"><span class="grow"><b>المكسب</b>${o.status === 'sent' ? ' <span class="muted">(لما يستلم)</span>' : ''}</span><span class="muted">${pct}</span><b class="${m.profit < 0 ? 'neg' : 'pos'}">${money(m.profit)}</b></div></div>`;
+    <div class="row"><span class="grow"><b>المكسب</b>${WAIT(o) ? ' <span class="muted">(مش محسوب لحد ما يتشحن)</span>' : o.status === 'sent' ? ' <span class="muted">(لما يستلم)</span>' : ''}</span><span class="muted">${pct}</span><b class="${m.profit < 0 ? 'neg' : 'pos'}">${money(m.profit)}</b></div></div>`;
 }
 // أوردر اتبعت: بقاله كام يوم؟ لو عدّى LATE_DAYS ولسه مااستلمش = متأخر
 const LATE_DAYS = 5;
@@ -1131,24 +1134,26 @@ const daysOut = (o) => Math.floor((Date.now() - new Date(o.created_at).getTime()
 const sentAge = (o) => {
   if (o.status !== 'sent') return '';
   const d = daysOut(o), t = d === 0 ? 'النهارده' : d === 1 ? 'من يوم' : d === 2 ? 'من يومين' : `من ${d} أيام`;
+  if (WAIT(o)) return d >= 2 ? ` · <span class="pill warn">مستني الشحن ${t}</span>` : ` · مستني الشحن ${t}`;
   return d >= LATE_DAYS ? ` · <span class="pill warn">اتبعت ${t} · متأخر</span>` : ` · اتبعت ${t}`;
 };
+const oIs = (o, k) => (k === 'wait' ? WAIT(o) : k === 'sent' ? o.status === 'sent' && !WAIT(o) : o.status === k);
 function vOrders() {
   const months = [...new Set(S.orders.map((o) => mKey(o.created_at)))];
   const inMonth = S.omonth === 'all' ? S.orders : S.orders.filter((o) => mKey(o.created_at) === S.omonth);
-  let list = S.ofilter === 'all' ? inMonth : inMonth.filter((o) => o.status === S.ofilter);
+  let list = S.ofilter === 'all' ? inMonth : inMonth.filter((o) => oIs(o, S.ofilter));
   if (S.ofilter === 'sent') list = list.slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at)); // الأقدم فوق عشان تتابعه
-  const sm = list.reduce((a, o) => { const m = orderMoney(o); a.sales += m.sales; a.cost += m.cost; a.profit += m.profit; return a; }, { sales: 0, cost: 0, profit: 0 });
+  const sm = list.reduce((a, o) => { if (WAIT(o) && S.ofilter !== 'wait') return a; const m = orderMoney(o); a.sales += m.sales; a.cost += m.cost; a.profit += m.profit; return a; }, { sales: 0, cost: 0, profit: 0 });
   const sumCard = sm.sales || sm.cost ? `<div class="metrics o-sum">
     <div class="m"><p>المبيعات</p><b>${money(sm.sales)}</b><small>بعد الخصم</small></div>
     <div class="m"><p>التكلفة</p><b>${money(sm.cost)}</b><small>بضاعة + تغليف + شحن</small></div>
     <div class="m"><p>المكسب</p><b class="${sm.profit < 0 ? 'neg' : 'pos'}">${money(sm.profit)}</b><small>${sm.sales > 0 ? Math.round(sm.profit / sm.sales * 100) + '% من المبيعات' : ''}</small></div>
   </div>` : '';
-  const chip = (k, t) => `<button class="chip ${S.ofilter === k ? 'on' : ''}" data-a="ofilter" data-v="${k}">${t} <span class="muted">${k === 'all' ? inMonth.length : inMonth.filter((o) => o.status === k).length}</span></button>`;
-  const late = inMonth.filter((o) => o.status === 'sent' && daysOut(o) >= LATE_DAYS).length;
+  const chip = (k, t) => `<button class="chip ${S.ofilter === k ? 'on' : ''}" data-a="ofilter" data-v="${k}">${t} <span class="muted">${k === 'all' ? inMonth.length : inMonth.filter((o) => oIs(o, k)).length}</span></button>`;
+  const late = inMonth.filter((o) => o.status === 'sent' && !WAIT(o) && daysOut(o) >= LATE_DAYS).length;
   return `<div class="row"><button class="btn primary" data-a="neworder">+ أوردر من برّه</button><span class="grow"></span>
     <select id="omonth" style="width:auto"><option value="all">كل الشهور</option>${months.map((k) => `<option value="${k}" ${S.omonth === k ? 'selected' : ''}>${mfmt.format(mDate(k))}</option>`).join('')}</select></div>
-  <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
+  <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('wait', 'لسه هيتشحن')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
   ${late && S.ofilter !== 'sent' ? `<div class="card low" style="margin-bottom:10px"><b>${late} أوردر اتبعت من ${LATE_DAYS} أيام أو أكتر ولسه مااستلمش.</b> <a href="#" data-a="ofilter" data-v="sent">شوفهم</a> وكلّم الشحن أو العميل.</div>` : ''}
   ${S.ofilter === 'sent' && list.length ? '<p class="muted" style="margin:0 0 8px">الأقدم فوق. أول ما العميل يستلم دوس "استلم"، ولو رفض دوس "رفض".</p>' : ''}
   ${sumCard}
@@ -1206,7 +1211,7 @@ function orderForm(edit = null) {
     <label>المحافظة<select name="city"><option value="">اختار المحافظة…</option>${govs}</select></label>
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
     <details class="more-opts"><summary>تفاصيل أكتر (الحالة، خصم العرض، ملاحظة)</summary>
-      <label>الحالة<select name="status"><option value="sent">اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option><option value="cancelled">اتلغى</option>' : ''}</select></label>
+      <label>الحالة<select name="status"><option value="wait">لسه هيتشحن</option><option value="sent" selected>اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option><option value="cancelled">اتلغى</option>' : ''}</select></label>
       <label>خصم العرض (ج) <span class="muted">بيتحسب لوحده من سلم العروض</span><input name="discount" type="number" min="0" value="0"></label>
       <label>ملاحظة<input name="note"></label>
     </details>
@@ -1227,7 +1232,7 @@ function govOf(city) {
 function fillOrderForm(o) {
   const f = $('#oform'), fe = f.elements;
   fe.source.value = o.source; if (INSTANT.has(o.source)) f.dataset.wasHand = '1';
-  fe.status.value = o.status;
+  fe.status.value = WAIT(o) ? 'wait' : o.status;
   fe.customer.value = o.customer || ''; fe.phone.value = o.phone || '';
   const g = govOf(o.city);
   if (!g && o.city) fe.city.insertAdjacentHTML('beforeend', `<option value="${esc(o.city)}">${esc(o.city)}</option>`);
@@ -1673,22 +1678,38 @@ function shelfCard() {
 // زرار "+": الأربع حاجات اللي بتتعمل كل يوم
 function openQuick() {
   const b = (a, t, d) => `<button class="qb" data-a="${a}"><b>${t}</b><span>${d}</span></button>`;
-  openModal(`<h3>هتسجل إيه؟</h3><div class="qgrid">${b('qsell', 'بيعة', 'الربح بيتحسب لوحده')}${b('qfill', 'عبّينا زجاجات', 'بتزيد على الرف، والزيت ينقص')}${b('qbuy', 'اشترينا زيت أو خامات', 'بيتحسب لما الزجاجة تتباع')}${b('qexp', 'مصروف راح', 'بيتخصم من ربح الشهر على طول')}</div>
-    <div class="row" style="margin-top:12px"><button class="btn" data-a="oilall">وزن الزيت</button><span class="grow"></span><button class="btn" data-a="close">قفل</button></div>`, false);
+  openModal(`<h3>هتسجل إيه؟</h3><div class="qgrid">${b('qsell', 'بيعة', 'الربح بيتحسب لوحده')}${b('qfill', 'عبّينا زجاجات', 'والزيت بيتحسب لوحده')}${b('qbuy', 'اشترينا زيت أو خامات', 'بيتحسب لما الزجاجة تتباع')}${b('qexp', 'مصروف راح', 'بيتخصم من ربح الشهر على طول')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" data-a="oilall">وزن الزيت (اختياري)</button><span class="grow"></span><button class="btn" data-a="close">قفل</button></div>`, false);
 }
-function openFill() {
+// عدد الزجاجات × جرامات العطر = الزيت اللي اتستخدم. لو الزيت جديد، بيتسجل شراء لوحده من غير فاتورة
+function openFill(id = '') {
   const L = sellable().filter((p) => !byG(p)).sort((a, b) => a.title.localeCompare(b.title));
-  openModal(`<h3>عبّينا زجاجات</h3><form class="form" id="fillform"><label>العطر<select name="p" required><option value="">اختار…</option>${L.map((p) => `<option value="${p.id}">${optName(p)} (عندنا ${p.have})</option>`).join('')}</select></label>
+  openModal(`<h3>عبّينا زجاجات</h3><form class="form" id="fillform"><label>العطر<select name="p" required><option value="">اختار…</option>${L.map((p) => `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${optName(p)} (عندنا ${p.have})</option>`).join('')}</select></label>
     <div class="row"><label class="grow">كام زجاجة<input name="n" type="number" min="1" step="1" inputmode="numeric" required></label><label class="grow">عند مين${holderSelect('h', myEmail())}</label></div>
-    <p class="muted" id="fillnote" style="margin:0"></p>
-    <div class="row"><span class="grow"></span><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary">حفظ</button></div></form>`, false);
+    <div class="fill-oil"><b>الزيت ده منين؟</b>
+      <label class="chk"><input type="radio" name="src" value="new" checked> زيت جديد اشتريناه (سجّله شراء لوحدك)</label>
+      <label class="chk"><input type="radio" name="src" value="old"> من زيت قديم أو متسجل قبل كده</label></div>
+    <label id="fillpr">سعر الجرام<input name="pr" type="number" min="0" step="any" inputmode="decimal"></label>
+    <p id="fillnote" class="fill-note" hidden></p>
+    <div class="row"><button type="button" class="btn" data-a="close">إلغاء</button><span class="grow"></span><button class="btn" name="more" value="1">احفظ وضيف تاني</button><button class="btn primary">حفظ</button></div></form>`, false);
   const f = $('#fillform');
-  f.oninput = () => { const p = prod(f.p.value), n = Math.round(+f.n.value || 0); if (!p || !(n > 0)) { $('#fillnote').textContent = ''; return; }
-    const need = n * (p.oil_g ?? 15), left = (+p.oil_stock_g || 0) - need;
-    $('#fillnote').innerHTML = !oilCounted(p) ? `محتاجين ${g1(need)} جم زيت. العطر ده لسه مااتوزنش، فالزيت مش هيتخصم.` : left < -0.5 ? `<span class="neg">محتاجين ${g1(need)} جم والمتسجل ${g1(p.oil_stock_g)}. هيتسجل إن فيه فاتورة ناقصة بـ${g1(-left)} جم.</span>` : `هيتخصم ${g1(need)} جم زيت، ويفضل ${g1(left)} جم.`; };
-  f.onsubmit = (e) => { e.preventDefault(); const p = prod(f.p.value), n = Math.round(+f.n.value), h = f.h.value; if (!p || !(n > 0)) return;
+  const calc = () => { const p = prod(f.p.value), n = Math.round(+f.n.value || 0), nw = f.src.value === 'new', el = $('#fillnote');
+    $('#fillpr').hidden = !nw; if (!p || !(n > 0)) { el.hidden = true; return; }
+    const g = p.oil_g ?? 15, need = n * g, left = (+p.oil_stock_g || 0) - need; el.hidden = false;
+    el.innerHTML = nw ? `${n} زجاجة × ${g1(g)} جم = <b>${g1(need)} جم زيت</b>${+f.pr.value > 0 ? ` × ${g1(f.pr.value)} ج = <b>${money(need * +f.pr.value)}</b>` : ''}<br><small>هيتسجل "اشترينا زيت" لوحده.</small>`
+      : !oilCounted(p) && +p.oil_stock_g < need ? `اتستخدم ${g1(need)} جم زيت. مش هيتسجل شراء.` : left < -0.5 ? `<span class="neg">محتاجين ${g1(need)} جم والمتسجل ${g1(p.oil_stock_g)}. ناقص فاتورة بـ${g1(-left)} جم.</span>` : `هيتخصم ${g1(need)} جم، ويفضل ${g1(left)} جم.`; };
+  const price = () => { f.pr.value = prod(f.p.value)?.oil_price ?? ''; };
+  f.oninput = (e) => { if (e.target.name === 'p') price(); calc(); };
+  if (id) { price(); setTimeout(() => f.n.focus(), 50); }
+  f.onsubmit = (e) => { e.preventDefault(); const p = prod(f.p.value), n = Math.round(+f.n.value), h = f.h.value, nw = f.src.value === 'new', pr = +f.pr.value || 0, more = e.submitter?.name === 'more'; if (!p || !(n > 0)) return;
+    if (nw && !(pr > 0)) { toast('اكتب سعر الجرام'); return; }
     S.counted?.add(p.id); closeModal();
-    run(async () => { replaceProduct(await API.rpc('adjust_have_by', { p_id: p.id, p_delta: n, p_use_oil: useOilFor(p, n), p_holder: h })); await reload(); queuePush([p.id]); toast(`${p.title}: زوّدت ${n}، بقى ${prod(p.id).have} ✓`); }); };
+    run(async () => {
+      const need = n * (p.oil_g ?? 15);
+      if (nw) await API.rpc('add_purchase', { p: { kind: 'oil', product_id: p.id, qty: need, unit_price: pr, unit: 'جم', add_to_stock: true, update_price: false, note: `محسوب لوحده من تعبئة ${n} زجاجة` } });
+      replaceProduct(await API.rpc('adjust_have_by', { p_id: p.id, p_delta: n, p_use_oil: nw || useOilFor(p, n), p_holder: h }));
+      await reload(); queuePush([p.id]); toast(`${p.title}: زوّدت ${n}، بقى ${prod(p.id).have} ✓${nw ? ` · اتسجل زيت بـ${money(need * pr)}` : ''}`); if (more) openFill();
+    }); };
 }
 // وزن الزيت كله من شاشة واحدة: اكتب اللي وزنته بس، والفاضي مابيتغيرش
 function openOilCount() {
@@ -2602,9 +2623,11 @@ document.addEventListener('click', (e) => {
         <button class="btn" data-a="close">إلغاء</button></div>`);
       break;
     }
+    case 'gowait': S.view = 'orders'; S.ofilter = 'wait'; S.omonth = 'all'; render(); scrollTo(0, 0); break;
+    case 'toship': run(async () => { await API.rpc('set_to_ship', { p_order: +id, p_wait: v === '1' }); await reload(); toast(v === '1' ? 'رجع «لسه هيتشحن»' : 'اتشحن ✓ دلوقتي محسوب في البيع'); }); break;
     case 'quick': openQuick(); break;
     case 'qsell': closeModal(); S.view = 'sell'; render(); scrollTo(0, 0); break;
-    case 'qfill': openFill(); break;
+    case 'qfill': openFill(id); break;
     case 'qbuy': expenseForm('oil'); break;
     case 'qexp': expenseForm('other'); break;
     case 'oilall': openOilCount(); break;
@@ -2761,7 +2784,7 @@ document.addEventListener('submit', (e) => {
   const editId = f.dataset.id ? +f.dataset.id : null, old = editId ? S.orders.find((x) => x.id === editId) : null;
   const back = {}; // اللي هيرجع للمخزون لما الأوردر القديم يتشال
   if (old && OUT(old.status)) old.items.forEach((i) => { if (i.kind === 'bottle' && i.product_id && !byG(prod(i.product_id))) back[i.product_id] = (back[i.product_id] || 0) + i.qty; });
-  const willOut = OUT(f.elements.status.value);
+  const waitSel = f.elements.status.value === 'wait', willOut = waitSel || OUT(f.elements.status.value);
   for (const [pid, n] of Object.entries(need)) {
     if (!willOut) break;
     const pr = prod(pid); if (!pr) continue;
@@ -2787,11 +2810,11 @@ document.addEventListener('submit', (e) => {
   const sub0 = items.reduce((a, i) => a + i.qty * i.unit_price, 0), sh = autoShip(f, sub0);
   const offer = +val('discount') || 0, extra = extraAmt(f, sub0 - offer);
   const p = {
-    source: val('source'), status: val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
+    source: val('source'), status: waitSel ? 'sent' : val('status'), customer: val('customer') || null, phone: val('phone') || null, city: val('city') || null,
     discount: offer + extra, extra_discount: extra, shipping_paid: sh.paid, free_shipping: sh.free, note: val('note') || null, items,
     shipping_cost: sh.cost,
   };
-  const save = () => run(async () => { const r = editId ? await API.rpc('update_order', { p_order: editId, p }) : await API.rpc('create_order', { p }); closeModal(); await reload(); queuePush(r.touched); toast(editId ? 'الأوردر اتعدّل' : 'الأوردر اتسجل'); });
+  const save = () => run(async () => { const r = editId ? await API.rpc('update_order', { p_order: editId, p }) : await API.rpc('create_order', { p }); if (p.status === 'sent') await API.rpc('set_to_ship', { p_order: editId || r.id, p_wait: waitSel }); closeModal(); await reload(); queuePush(r.touched); toast(editId ? 'الأوردر اتعدّل' : 'الأوردر اتسجل'); });
   save();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });

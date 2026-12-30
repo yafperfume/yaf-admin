@@ -271,6 +271,8 @@ function demoApi() {
         log(p.id, 'have', a.p_delta, g ? 'اتخصم ' + g + ' جم زيت' : null); r = p;
       } else if (fn === 'set_have') { const p = P(a.p_id); const v = Math.max(0, a.p_value); log(p.id, 'count', v - p.have, `كان ${p.have} وبقى ${v}`); p.have = v; r = p; }
       else if (fn === 'adjust_oil') { const p = P(a.p_id); p.oil_stock_g = Math.max(0, p.oil_stock_g + a.p_delta); log(p.id, 'oil', a.p_delta, 'بقى ' + g1(p.oil_stock_g) + ' جم'); r = p; }
+      else if (fn === 'set_oil_count') { const p = P(a.p_id); log(p.id, 'oil', a.p_value - (+p.oil_stock_g || 0), 'وزنة'); p.oil_stock_g = a.p_value; p.oil_counted_at = new Date().toISOString(); r = p; }
+      else if (fn === 'adjust_have_by') { const p = P(a.p_id), g = a.p_use_oil && a.p_delta > 0 ? (p.oil_g ?? 15) * a.p_delta : 0; p.have = Math.max(0, p.have + a.p_delta); p.oil_stock_g = p.oil_counted_at ? p.oil_stock_g - g : Math.max(0, p.oil_stock_g - g); log(p.id, 'have', a.p_delta, null); r = p; }
       else if (fn === 'create_order') r = mk(a.p);
       else if (fn === 'add_purchase') r = addPurchase(a.p);
       else if (fn === 'import_sheet') {
@@ -499,6 +501,11 @@ const notForSale = (p) => isDraft(p) || isArchived(p);
 const isMusk = (p) => !!p && !!p.tola_variant;
 const isPack = (p) => !!p && !!(p.pack_from && p.pack_from.length);
 const byG = (p) => isMusk(p) || isPack(p);
+// الزيت: بعد أول وزنة (oil_counted_at) الرصيد ينفع ينزل تحت الصفر = فيه فاتورة ناقصة
+const oilCounted = (p) => !!p?.oil_counted_at && !byG(p);
+const useOilFor = (p, d) => d > 0 && set('oil_on_plus', 1) === 1 && !byG(p) && (oilCounted(p) || (+p.oil_stock_g || 0) >= (p.oil_g ?? 15) * d);
+const oilMissing = () => S.products.filter((p) => oilCounted(p) && +p.oil_stock_g < -0.5).sort((a, b) => a.oil_stock_g - b.oil_stock_g);
+const oilList = () => S.products.filter((p) => !byG(p) && p.shop_status !== 'GONE' && !isArchived(p));
 const muskTolas = (p) => Math.floor((+p.oil_stock_g || 0) / set('tola_g', 6));
 const muskCan = (p, kind = 'bottle') => isPack(p)
   ? Math.floor(p.pack_from.reduce((a, id) => a + (prod(id) ? muskTolas(prod(id)) : 0), 0) / (p.pack_tolas || 3))
@@ -730,18 +737,25 @@ function vHome() {
     <div class="row nfoot"><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock" data-f="uncounted">${uncounted.length} لسه محتاج تحط كميته</a></div></div>`
       : '';
   const hold = holderTotals().replace(/<br>$/, '');
-  // شريط الأرقام: ٣ أرقام بس (المخزون له كارته تحت)
-  const stats = `<div class="card stats">
-    <div class="stat"><span>اتباع الشهر</span><b>${fmt(m.pieces)}</b><small>${money(m.revenue - m.discount)}</small></div>
-    <div class="stat"><span>صافي الربح</span><b class="${m.net < 0 ? 'neg' : ''}">${money(m.net)}</b><small>ربح البيع ${money(m.sale)}</small></div>
-    <div class="stat"><span>مستني استلام</span><b>${pend.length || '0'}</b><small>${pend.length ? money(pend.reduce((a, o) => a + (+o.total || 0), 0)) : 'مفيش'}</small></div>
-    ${rpHomeLine()}
-  </div>`;
-  // كارت المخزون: إجمالي الزجاجات + عند مين + قيمتهم لو اتباعوا (سطرين بالكتير)
-  const shelf = `<div class="card shelf2">
-    <div class="sh-top"><span class="sh-lbl">على الرف</span><b class="sh-num">${fmt(total)} زجاجة</b><span class="grow"></span><span class="sh-val">≈ ${money(shelfValue())}</span></div>
-    ${hold ? `<div class="sh-hold">${hold}</div>` : ''}
-  </div>`;
+  // الفلوس: ٣ أرقام، وكل رقم تحته معناه
+  const oilVal = S.products.filter((p) => oilCounted(p) || byG(p)).reduce((a, p) => a + Math.max(0, +p.oil_stock_g || 0) * (+p.oil_price || 0), 0);
+  const cash = m.cashIn - m.cashOut, inv = shelfValue() + oilVal, nz = (n) => (n < 0 ? 'neg' : 'pos');
+  const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(n)}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
+  const moneyCard = `<div class="card mcard"><div class="row nhead"><b>${esc(mfmt.format(mDate(k)))}</b><span class="grow"></span><span class="muted">${m.bottles} زجاجة · ${m.orders} أوردر</span></div>
+    ${mrow(m.net < 0 ? 'صافي الشهر (خسارة)' : 'صافي الربح', m.net, 'بعد كل المصاريف', [['بعنا بـ', m.revenue - m.discount], ['تكلفة اللي اتباع', -m.cogs], ['شحن علينا', -m.freeShip], ['مصاريف ثابتة', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية', -m.other]])}
+    ${mrow('حركة الفلوس', cash, cash < 0 ? 'خرج أكتر من اللي دخل' : 'دخل أكتر من اللي خرج', [['دخل من أوردرات استلمت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['ثابتة وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ['شحن علينا', -m.freeShip]])}
+    ${mrow('فلوسنا في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بسعر التكلفة`, [['زجاجات جاهزة', shelfValue()], ['زيت اتوزن', oilVal]])}
+    ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
+  const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
+  // محتاج منك: الحاجات اللي بتبوّظ الحساب لو اتنست
+  const miss = oilMissing(), noW = oilList().filter((p) => !oilCounted(p)).length, late = pend.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
+  const td = [
+    miss.length && [`زيت ناقص له فاتورة: ${miss.slice(0, 3).map((p) => `<bdi>${esc(p.title)}</bdi>`).join('، ')}${miss.length > 3 ? ` و${miss.length - 3} كمان` : ''}`, 'شوف', 'data-a="oilall"'],
+    noW && [`${noW} عطر زيته لسه مااتوزنش`, 'اوزن', 'data-a="oilall"'],
+    pend.length && [`${pend.length === 1 ? 'أوردر واحد' : pend.length + ' أوردر'} مستني استلام (${money(pend.reduce((a, o) => a + (+o.total || 0), 0))})${late ? ` · ${late} متأخر` : ''}`, 'شوف', 'data-a="tab" data-v="orders"'],
+    !(+m.ads) && ['مفيش إعلانات متسجلة الشهر ده. لو صرفت، اكتبها', 'اكتب', 'data-a="tab" data-v="report"'],
+  ].filter(Boolean);
+  const todo = td.length ? `<div class="card need"><div class="row nhead"><b>محتاج منك</b><span class="grow"></span><span class="muted">${td.length}</span></div><div class="list">${td.map((x) => `<div class="nrow"><span class="n-info td-t">${x[0]}</span><button class="btn sm" ${x[2]}>${x[1]}</button></div>`).join('')}</div></div>` : '';
   const s7 = sumVals(soldSince(7)), made = filledSince(7);
   const top = plan[0];
   const week = `<div class="card week"><div class="row"><b>الأسبوع ده</b><span class="grow"></span><a href="#" class="muted" data-a="tab" data-v="stock">التفاصيل</a></div>
@@ -752,7 +766,7 @@ function vHome() {
   const orders = S.orders.length
     ? `<h2>آخر الأوردرات</h2><div class="ogrid">${S.orders.slice(0, 4).map(orderCard).join('')}</div>`
     : '';
-  return `${setup}${sheetTodoCard(false)}${reqCard()}${shelf}${siteCard()}${needCard}${stats}${week}${orders}${logCard}`;
+  return `${setup}${moneyCard}${quick}${todo}${reqCard()}${needCard}${week}${orders}${siteCard()}${sheetTodoCard(false)}${logCard}`;
 }
 
 // ---------- طلبات العطور من بوت الموقع ----------
@@ -1021,7 +1035,7 @@ function muskCard(p, sold) {
 }
 function stockCard(p, sold) {
   if (byG(p)) return muskCard(p, sold);
-  const g = p.oil_g ?? 15, can = Math.floor((p.oil_stock_g || 0) / g);
+  const g = p.oil_g ?? 15, can = Math.max(0, Math.floor((p.oil_stock_g || 0) / g));
   const cls = p.have === 0 ? 'out' : p.have <= lowAlert() ? 'low' : '';
   const open = S.open === p.id;
   const cb = cost(p, 'bottle'), ct = cost(p, 'tester');
@@ -1044,7 +1058,7 @@ ${p.plan_status ? ` <span class="pill">${esc(p.plan_status)}</span>` : ''}
       <div class="ctr"><span>اتباع تستر</span><div class="n"><button data-a="unsell" data-id="${p.id}" data-k="tester" aria-label="ناقص بيعة تستر"${pt ? '' : ' class="dim"'}>−</button><b>${sold.tester}${pt ? ` <span class="pend">+${pt}</span>` : ''}</b><button class="plus" data-a="sell" data-id="${p.id}" data-k="tester" aria-label="اتباع تستر">+</button></div></div>
     </div>
     ${holds(p.id).length ? `<div class="hold">عند: ${holds(p.id).map(([e, q]) => `<button class="chip" data-a="holder" data-id="${p.id}" data-v="${e}"><bdi>${esc(who(e))}</bdi> <b>${q}</b></button>`).join('')}</div>` : ''}
-    <div class="oil" data-a="oil" data-id="${p.id}"><span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span><span>${g} جم للزجاجة ✎</span></div>
+    <div class="oil" data-a="oil" data-id="${p.id}">${oilCounted(p) ? (+p.oil_stock_g < -0.5 ? `<span class="neg"><b>ناقص فاتورة ${g1(-p.oil_stock_g)} جم زيت</b></span>` : `<span>الزيت: <b>${oilTxt} جم</b> ← يكفي <b>${can}</b> زجاجة</span>`) : '<span>الزيت: <b>لسه مااتوزنش</b></span>'}<span>${g} جم للزجاجة ✎</span></div>
     ${webRow(p)}
     ${open ? `<div class="more">
       <div class="g">
@@ -1546,6 +1560,11 @@ function noneCard(none) {
 
 // ---------- المصروفات ----------
 const KIND = { oil: 'زيت عطر', materials: 'خامات', other: 'مصروف تاني' };
+const KIND_NOTE = {
+  oil: 'بيدخل جوه الزجاجة، فتمنه بيتخصم لما الزجاجة تتباع.',
+  materials: 'حاجة بتخرج مع الزجاجة للعميل، زي القزاز والعلب والشنط. تمنها بيتخصم لما الزجاجة تتباع.',
+  other: 'فلوس راحت ومش بتخرج مع زجاجة، زي التصوير والأكلاشيهات والمواصلات والكروت. بتتخصم من ربح الشهر على طول.',
+};
 const MATS = ['قزاز (زجاجة 50 مل)', 'كرتونة (علبة)', 'بخاخ', 'غطا', 'استيكر', 'كحول (لتر)', 'تعبئة وتغليف', 'تغليف شحن (بابلز)', 'قزازة تستر', 'استيكر تستر'];
 function vExpenses() {
   const months = [...new Set([mKey(new Date()), ...(S.purchases || []).map((x) => mKey(x.at))])].sort().reverse();
@@ -1651,11 +1670,45 @@ function shelfCard() {
     <ul>${top}</ul>
     <p class="muted" style="margin:6px 0 0">بنفس معادلة الشيت. لما زجاجة تتباع، تكلفتها بتدخل في التقرير كتكلفة بضاعة.</p></div>`;
 }
+// زرار "+": الأربع حاجات اللي بتتعمل كل يوم
+function openQuick() {
+  const b = (a, t, d) => `<button class="qb" data-a="${a}"><b>${t}</b><span>${d}</span></button>`;
+  openModal(`<h3>هتسجل إيه؟</h3><div class="qgrid">${b('qsell', 'بيعة', 'الربح بيتحسب لوحده')}${b('qfill', 'عبّينا زجاجات', 'بتزيد على الرف، والزيت ينقص')}${b('qbuy', 'اشترينا زيت أو خامات', 'بيتحسب لما الزجاجة تتباع')}${b('qexp', 'مصروف راح', 'بيتخصم من ربح الشهر على طول')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" data-a="oilall">وزن الزيت</button><span class="grow"></span><button class="btn" data-a="close">قفل</button></div>`, false);
+}
+function openFill() {
+  const L = sellable().filter((p) => !byG(p)).sort((a, b) => a.title.localeCompare(b.title));
+  openModal(`<h3>عبّينا زجاجات</h3><form class="form" id="fillform"><label>العطر<select name="p" required><option value="">اختار…</option>${L.map((p) => `<option value="${p.id}">${optName(p)} (عندنا ${p.have})</option>`).join('')}</select></label>
+    <div class="row"><label class="grow">كام زجاجة<input name="n" type="number" min="1" step="1" inputmode="numeric" required></label><label class="grow">عند مين${holderSelect('h', myEmail())}</label></div>
+    <p class="muted" id="fillnote" style="margin:0"></p>
+    <div class="row"><span class="grow"></span><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary">حفظ</button></div></form>`, false);
+  const f = $('#fillform');
+  f.oninput = () => { const p = prod(f.p.value), n = Math.round(+f.n.value || 0); if (!p || !(n > 0)) { $('#fillnote').textContent = ''; return; }
+    const need = n * (p.oil_g ?? 15), left = (+p.oil_stock_g || 0) - need;
+    $('#fillnote').innerHTML = !oilCounted(p) ? `محتاجين ${g1(need)} جم زيت. العطر ده لسه مااتوزنش، فالزيت مش هيتخصم.` : left < -0.5 ? `<span class="neg">محتاجين ${g1(need)} جم والمتسجل ${g1(p.oil_stock_g)}. هيتسجل إن فيه فاتورة ناقصة بـ${g1(-left)} جم.</span>` : `هيتخصم ${g1(need)} جم زيت، ويفضل ${g1(left)} جم.`; };
+  f.onsubmit = (e) => { e.preventDefault(); const p = prod(f.p.value), n = Math.round(+f.n.value), h = f.h.value; if (!p || !(n > 0)) return;
+    S.counted?.add(p.id); closeModal();
+    run(async () => { replaceProduct(await API.rpc('adjust_have_by', { p_id: p.id, p_delta: n, p_use_oil: useOilFor(p, n), p_holder: h })); await reload(); queuePush([p.id]); toast(`${p.title}: زوّدت ${n}، بقى ${prod(p.id).have} ✓`); }); };
+}
+// وزن الزيت كله من شاشة واحدة: اكتب اللي وزنته بس، والفاضي مابيتغيرش
+function openOilCount() {
+  const L = oilList().sort((a, b) => (oilCounted(a) ? 1 : 0) - (oilCounted(b) ? 1 : 0) || a.title.localeCompare(b.title));
+  openModal(`<h3>وزن الزيت</h3><p class="muted" style="margin-top:0">اكتب الجرامات الصافية من غير وزن الإزازة. سيب أي عطر ماوزنتوش فاضي، ومش هيتغيّر.</p>
+    <input id="oq" type="search" placeholder="دوّر على عطر" aria-label="دوّر على عطر">
+    <form id="oilform"><div class="oil-list">${L.map((p) => `<label class="nrow" data-n="${esc((p.title + ' ' + (origOf(p) || '')).toLowerCase())}"><span class="n-info"><bdi class="p-name">${esc(p.title)}</bdi>${ogDash(p)}<small class="muted oil-now">${oilCounted(p) ? (+p.oil_stock_g < -0.5 ? `<span class="neg">ناقص فاتورة ${g1(-p.oil_stock_g)} جم</span>` : `المفروض ${g1(p.oil_stock_g)} جم`) : 'لسه مااتوزنش'}</small></span><input name="${p.id}" type="number" min="0" step="any" inputmode="decimal" placeholder="جم" aria-label="جرامات ${esc(p.title)}"></label>`).join('')}</div>
+    <div class="row oil-foot"><b class="grow" id="oiln">0 عطر</b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary">حفظ</button></div></form>`, false);
+  const f = $('#oilform'), vals = () => [...f.querySelectorAll('input')].filter((i) => i.value !== '' && +i.value >= 0);
+  f.oninput = () => { $('#oiln').textContent = vals().length + ' عطر'; };
+  $('#oq').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); f.querySelectorAll('.nrow').forEach((r) => { r.hidden = !!q && !r.dataset.n.includes(q); }); };
+  f.onsubmit = (e) => { e.preventDefault(); const v = vals().map((i) => [i.name, +i.value]); if (!v.length) { toast('اكتب وزن عطر واحد على الأقل'); return; }
+    closeModal(); run(async () => { let n = 0; try { for (const [id, g] of v) { await API.rpc('set_oil_count', { p_id: id, p_value: g }); n++; } } finally { await reload(); } toast(`اتسجل وزن ${n} عطر ✓`); }); };
+}
 function expenseForm(kind = 'oil', productId = '') {
   const opts = S.products.filter((p) => p.shop_status !== 'GONE').map((p) => `<option value="${p.id}" ${p.id === productId ? 'selected' : ''}>${optName(p)}</option>`).join('');
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  openModal(`<h3>مصروف جديد</h3><form class="form" id="eform">
+  openModal(`<h3>صرفنا على إيه؟</h3><form class="form" id="eform">
     <div class="seg kinds">${Object.entries(KIND).map(([k, t]) => `<button type="button" class="${k === kind ? 'on delivered' : ''}" data-a="ekind" data-v="${k}">${t}</button>`).join('')}</div>
+    <p class="muted ekind-note">${KIND_NOTE[kind]}</p>
     <input type="hidden" name="kind" value="${kind}">
     ${kind === 'oil' ? `
       <label>العطر<select name="product_id" required><option value="">اختار…</option>${opts}</select></label>
@@ -2012,12 +2065,12 @@ function project(p) {
   const s = ops.find((x) => x.t === 'set'), h = ops.find((x) => x.t === 'have');
   let have = s ? s.v : p.have, oil = +p.oil_stock_g || 0, oilUsed = 0;
   if (h) {
-    const useOil = h.d > 0 && set('oil_on_plus', 1) === 1 && oil >= g;
+    const useOil = useOilFor(p, h.d);
     have = Math.max(0, have + h.d);
-    if (useOil) { oilUsed = Math.min(oil, g * h.d); oil -= oilUsed; }
+    if (useOil) { oilUsed = oilCounted(p) ? g * h.d : Math.min(oil, g * h.d); oil -= oilUsed; }
   }
   have = Math.max(0, have - pSold(p.id, 'bottle'));
-  oil = Math.max(0, oil - pSold(p.id, 'tester') * g * set('tester_ml', 10) / set('bottle_ml', 50));
+  oil -= pSold(p.id, 'tester') * g * set('tester_ml', 10) / set('bottle_ml', 50); if (!oilCounted(p)) oil = Math.max(0, oil);
   return { have, oil, changed: ops.length > 0 };
 }
 const opCount = () => S.pending.reduce((a, x) => a + (x.t === 'have' ? Math.abs(x.d) : x.t === 'sell' ? x.n : 1), 0);
@@ -2127,8 +2180,8 @@ async function doSave(reason) {
       const s = mine.find((x) => x.t === 'set'), h = mine.find((x) => x.t === 'have');
       if (s) { r = await API.rpc('set_have', { p_id: id, p_value: s.v }); batch.done.push(s); }
       if (h) {
-        const cur = r || p, g = cur.oil_g ?? 15;
-        const useOil = h.d > 0 && set('oil_on_plus', 1) === 1 && (+cur.oil_stock_g || 0) >= g;
+        const cur = r || p;
+        const useOil = useOilFor(cur, h.d);
         r = await API.rpc('adjust_have', { p_id: id, p_delta: h.d, p_use_oil: useOil }); batch.done.push(h);
       }
       if (r) { batch.prods[id] = { haveDelta: r.have - snapHave, after: r.have, oilUsed: Math.max(0, snapOil - (+r.oil_stock_g || 0)) }; touched.add(id); }
@@ -2509,7 +2562,7 @@ document.addEventListener('click', (e) => {
         S.counted?.add(id);
         closeModal();
         run(async () => {
-          const g = p.oil_g ?? 15, useOil = d > 0 && set('oil_on_plus', 1) === 1 && (+p.oil_stock_g || 0) >= g * d;
+          const useOil = useOilFor(p, d);
           replaceProduct(await API.rpc('adjust_have_by', { p_id: id, p_delta: d, p_use_oil: useOil, p_holder: h }));
           await reload(); queuePush([id]);
           toast(`كان عندنا ${now} — ${d > 0 ? 'زوّدت' : 'نقّصت'} ${n} ${d > 0 ? 'عند' : 'من عند'} ${who(h)} — بقى ${prod(id).have} ✓`);
@@ -2543,14 +2596,20 @@ document.addEventListener('click', (e) => {
     case 'setcount': { S.counted?.add(id); const p = prod(id); numberBox(`جرد ${p.title}`, 'اكتب عدد الزجاجات الجاهزة اللي على الرف كله. الزيت مش هيتخصم.', p.have, (n) => run(async () => { replaceProduct(await API.rpc('set_have', { p_id: id, p_value: Math.round(n) })); render(); queuePush([id]); })); break; }
     case 'oil': {
       const p = prod(id);
-      openModal(`<h3>زيت ${esc(p.title)}</h3><p class="muted">عندك دلوقتي <b>${g1(p.oil_stock_g)} جم</b>، يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))} زجاجة.</p>
+      openModal(`<h3>زيت ${esc(p.title)}</h3><p class="muted">${!oilCounted(p) ? 'لسه مااتوزنش. اوزنه مرة، وبعدها الموقع يحسبه لوحده.' : +p.oil_stock_g < -0.5 ? `عبّيت بزيت أكتر من المتسجل بـ<b>${g1(-p.oil_stock_g)} جم</b>. يبقى فيه فاتورة ماتسجلتش، أو الوزنة اللي فاتت كانت غلط.` : `المفروض عندك <b>${g1(p.oil_stock_g)} جم</b>، يكفي ${Math.floor((p.oil_stock_g || 0) / (p.oil_g || 15))} زجاجة.`}</p>
         <div class="form"><button class="btn primary" data-a="oilbuy" data-id="${id}">اشترينا زيت (بيتسجل مصروف)</button>
-        <button class="btn" data-a="oilfix" data-id="${id}">تصحيح الكمية (جرد، من غير مصروف)</button>
+        <button class="btn" data-a="oilfix" data-id="${id}">اوزن واكتب اللي عندك (من غير مصروف)</button>
         <button class="btn" data-a="close">إلغاء</button></div>`);
       break;
     }
+    case 'quick': openQuick(); break;
+    case 'qsell': closeModal(); S.view = 'sell'; render(); scrollTo(0, 0); break;
+    case 'qfill': openFill(); break;
+    case 'qbuy': expenseForm('oil'); break;
+    case 'qexp': expenseForm('other'); break;
+    case 'oilall': openOilCount(); break;
     case 'oilbuy': expenseForm('oil', id); break;
-    case 'oilfix': { const p = prod(id); numberBox(`${isMusk(p) ? 'مسك' : 'جرد زيت'} ${p.title} (جرام)`, `اكتب الجرامات اللي عندك فعلًا. ده مش بيتسجل كمصروف.`, g1(p.oil_stock_g).replace(/,/g, ''), (n) => run(async () => { replaceProduct(await API.rpc('adjust_oil', { p_id: id, p_delta: n - (p.oil_stock_g || 0) })); render(); }), 'any'); break; }
+    case 'oilfix': { const p = prod(id); numberBox(`${isMusk(p) ? 'مسك' : 'جرد زيت'} ${p.title} (جرام)`, `اكتب الجرامات اللي عندك فعلًا. ده مش بيتسجل كمصروف.`, g1(Math.max(0, p.oil_stock_g || 0)).replace(/,/g, ''), (n) => run(async () => { replaceProduct(await (byG(p) ? API.rpc('adjust_oil', { p_id: id, p_delta: n - (p.oil_stock_g || 0) }) : API.rpc('set_oil_count', { p_id: id, p_value: Math.max(0, n) }))); render(); }), 'any'); break; }
     case 'newexp': expenseForm(); break;
     case 'ekind': { const f = $('#eform'); const pid = f?.product_id?.value || ''; expenseForm(v, pid); break; }
     case 'delpurchase': {

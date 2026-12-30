@@ -444,3 +444,8 @@ body.has-sell .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 .fill-oil input{width:20px;height:20px;flex:none}
 .fill-note{margin:0;background:var(--okbg);border-radius:10px;padding:10px 12px}
 .seg button.on.wait{background:var(--warnbg);color:var(--warn)}
+.sm{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--bd)}
+.sm i{width:10px;height:10px;border-radius:50%;background:var(--gold);flex:none;margin-top:7px}
+.sm.bad i{background:var(--bad)}.sm.ok i{background:var(--ok)}.sm.info i{background:var(--mut)}
+.sm b{color:var(--wine)}.sm p{margin:2px 0 0;font-size:14px;color:var(--mut)}
+.fill-note.w{background:var(--warnbg);color:var(--warn)}

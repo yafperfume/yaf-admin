@@ -709,6 +709,36 @@ const badge = (p) => {
 };
 
 // ---------- اللوحة ----------
+// اللوحة بتقرا الأرقام وتقول المهم: كل جملة محسوبة من البيع والمخزون الحقيقيين، والأهم فوق
+function sellRate() { // معدل البيع في الشهر، من آخر 30 يوم (أو من أول بيعة لو أقل)
+  const ok = S.orders.filter(SOLD); if (!ok.length) return null;
+  const first = Math.min(...ok.map((o) => new Date(o.created_at).getTime()));
+  const days = Math.min(30, (Date.now() - first) / 864e5); if (days < 10) return null;
+  const m = soldSince(30), n = sumVals(m); return n ? { m, n, days: Math.round(days), perMonth: n / days * 30 } : null;
+}
+function insights(m) {
+  const out = [], R = sellRate(), nm = (p) => `<bdi>${esc(p.title)}</bdi>`, need = m.fixed + m.ads + m.other;
+  if (m.bottles >= 5 && m.sale > 0 && need > 0) {
+    const per = m.sale / m.bottles, goal = Math.ceil(need / per);
+    out.push(m.bottles >= goal ? [9, 'ok', `غطيت مصاريف الشهر`, `كل زجاجة جاية بتكسبك حوالي ${money(per)} صافي.`]
+      : [9, 'warn', `فاضل ${goal - m.bottles} ${goal - m.bottles <= 10 && goal - m.bottles > 2 ? 'زجاجات' : 'زجاجة'} وتغطي مصاريف الشهر`, `الزجاجة بتسيب حوالي ${money(per)}، والمصاريف ${money(need)}، يعني محتاج ${goal} وانت بعت ${m.bottles}.`]);
+  }
+  if (R) {
+    const L = sellable().filter((p) => !byG(p)), tot = L.reduce((a, p) => a + p.have, 0), mon = tot / R.perMonth;
+    if (mon >= 4) out.push([8, 'warn', `البضاعة تكفيك حوالي ${Math.round(mon)} شهور`, `عندك ${fmt(tot)} زجاجة، وبتبيع حوالي ${Math.round(R.perMonth)} في الشهر. ركّز على البيع، وماتعبّيش غير اللي بيخلص.`, 'stock']);
+    const low = L.filter((p) => (R.m[p.id] || 0) >= 2 && p.have / (R.m[p.id] / R.days) < 21).sort((a, b) => a.have / R.m[a.id] - b.have / R.m[b.id]);
+    if (low.length) out.push([10, 'bad', `عبّي ${nm(low[0])} قبل ما يخلص`, `اتباع ${R.m[low[0].id]} في ${R.days} يوم وفاضل ${low[0].have}، يعني يكفي حوالي ${Math.max(1, Math.round(low[0].have / (R.m[low[0].id] / R.days)))} يوم.${low.length > 1 ? ` وبعده ${low.slice(1, 3).map(nm).join(' و')}.` : ''}`, 'fill', low[0].id]);
+    const dead = L.filter((p) => p.have >= 8 && !R.m[p.id]).sort((a, b) => b.have * cost(b, 'bottle') - a.have * cost(a, 'bottle'));
+    if (dead.length) out.push([7, 'warn', `${money(dead.reduce((a, p) => a + p.have * cost(p, 'bottle'), 0))} نايمة في ${dead.length} عطر`, `عندك منهم كتير ومااتباعش ولا واحدة: ${dead.slice(0, 3).map((p) => `${nm(p)} (${p.have})`).join('، ')}. دول أولى بعرض أو فيديو.`]);
+  }
+  const os = S.orders.filter((o) => mKey(o.created_at) === m.key && SOLD(o) && !WAIT(o)), bt = (f) => os.filter(f).reduce((a, o) => a + o.items.filter((i) => i.kind === 'bottle').reduce((x, i) => x + i.qty, 0), 0);
+  const web = bt((o) => o.source === 'shopify'), hand = bt((o) => INSTANT.has(o.source));
+  if (m.bottles >= 5 && web / m.bottles < 0.25) out.push([6, 'info', `البيع ماشي إيد بإيد أكتر من الموقع`, `${hand} من ${m.bottles} زجاجة إيد بإيد، والموقع ${web || 'لسه صفر'}. الموقع محتاج زوار أكتر.`]);
+  const dp = m.revenue ? m.discount / m.revenue : 0;
+  if (dp >= 0.12) out.push([5, 'info', `الخصومات أخدت ${Math.round(dp * 100)}% من البيع`, `يعني ${money(m.discount)} الشهر ده.`]);
+  return out.sort((a, b) => b[0] - a[0]).slice(0, 4);
+}
+const insightCard = (m) => { const L = insights(m); return L.length ? `<div class="card smart"><div class="row nhead"><b>المهم دلوقتي</b></div>${L.map(([, c, t, d, a, id]) => `<div class="sm ${c}"><i></i><div class="grow"><b>${t}</b><p>${d}</p></div>${a === 'fill' ? `<button class="btn sm" data-a="qfill" data-id="${id}">عبّي</button>` : ''}</div>`).join('')}</div>` : ''; };
 function vHome() {
   const k = mKey(new Date()), m = monthStats(k);
   const pend = S.orders.filter((o) => o.status === 'sent');
@@ -768,7 +798,7 @@ function vHome() {
   const orders = S.orders.length
     ? `<h2>آخر الأوردرات</h2><div class="ogrid">${S.orders.slice(0, 4).map(orderCard).join('')}</div>`
     : '';
-  return `${setup}${moneyCard}${quick}${todo}${reqCard()}${needCard}${week}${orders}${siteCard()}${sheetTodoCard(false)}${logCard}`;
+  return `${setup}${moneyCard}${quick}${insightCard(m)}${todo}${reqCard()}${needCard}${orders}${siteCard()}${sheetTodoCard(false)}${logCard}`;
 }
 
 // ---------- طلبات العطور من بوت الموقع ----------
@@ -1690,7 +1720,7 @@ function openFill(id = '') {
       <label class="chk"><input type="radio" name="src" value="new" checked> زيت جديد اشتريناه (هيتسجل شراء لوحده)</label>
       <label class="chk"><input type="radio" name="src" value="old"> من زيت قديم أو متسجل قبل كده</label></div>
     <label id="fillpr">سعر الجرام<input name="pr" type="number" min="0" step="any" inputmode="decimal"></label>
-    <p id="fillnote" class="fill-note" hidden></p>
+    <p id="fillwarn" class="fill-note w" hidden></p><p id="fillnote" class="fill-note" hidden></p>
     <div class="row"><button type="button" class="btn" data-a="close">إلغاء</button><span class="grow"></span><button class="btn" name="more" value="1">احفظ وضيف تاني</button><button class="btn primary">حفظ</button></div></form>`, false);
   const f = $('#fillform');
   const calc = () => { const p = prod(f.p.value), n = Math.round(+f.n.value || 0), nw = f.src.value === 'new', el = $('#fillnote');
@@ -1698,8 +1728,10 @@ function openFill(id = '') {
     const g = p.oil_g ?? 15, need = n * g, left = (+p.oil_stock_g || 0) - need; el.hidden = false;
     el.innerHTML = nw ? `${n} زجاجة × ${g1(g)} جم = <b>${g1(need)} جم زيت</b>${+f.pr.value > 0 ? ` × ${g1(f.pr.value)} ج = <b>${money(need * +f.pr.value)}</b>` : ''}<br><small>هيتسجل "اشترينا زيت" لوحده.</small>`
       : !oilCounted(p) && +p.oil_stock_g < need ? `اتستخدم ${g1(need)} جم زيت. مش هيتسجل شراء.` : left < -0.5 ? `<span class="neg">محتاجين ${g1(need)} جم والمتسجل ${g1(p.oil_stock_g)}. ناقص فاتورة بـ${g1(-left)} جم.</span>` : `هيتخصم ${g1(need)} جم، ويفضل ${g1(left)} جم.`; };
+  const calm = () => { const p = prod(f.p.value), R = sellRate(), n = Math.round(+f.n.value || 0), w = $('#fillwarn'); const s = p && R ? (R.m[p.id] || 0) / R.days * 30 : 0;
+    const t = p && R && n > 0 && p.have >= 8 && (!s || (p.have + n) / s > 4) ? `خد بالك: عندك منه ${p.have}، و${s ? `بيتباع منه حوالي ${Math.max(1, Math.round(s))} في الشهر` : `مااتباعش منه حاجة في آخر ${R.days} يوم`}.` : ''; w.hidden = !t; w.textContent = t; };
   const price = () => { f.pr.value = prod(f.p.value)?.oil_price ?? ''; };
-  f.oninput = (e) => { if (e.target.name === 'p') price(); calc(); };
+  f.oninput = (e) => { if (e.target.name === 'p') price(); calc(); calm(); };
   if (id) { price(); setTimeout(() => f.n.focus(), 50); }
   f.onsubmit = (e) => { e.preventDefault(); const p = prod(f.p.value), n = Math.round(+f.n.value), h = f.h.value, nw = f.src.value === 'new', pr = +f.pr.value || 0, more = e.submitter?.name === 'more'; if (!p || !(n > 0)) return;
     if (nw && !(pr > 0)) { toast('اكتب سعر الجرام'); return; }

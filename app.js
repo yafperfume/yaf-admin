@@ -1687,7 +1687,7 @@ function openFill(id = '') {
   openModal(`<h3>عبّينا زجاجات</h3><form class="form" id="fillform"><label>العطر<select name="p" required><option value="">اختار…</option>${L.map((p) => `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${optName(p)} (عندنا ${p.have})</option>`).join('')}</select></label>
     <div class="row"><label class="grow">كام زجاجة<input name="n" type="number" min="1" step="1" inputmode="numeric" required></label><label class="grow">عند مين${holderSelect('h', myEmail())}</label></div>
     <div class="fill-oil"><b>الزيت ده منين؟</b>
-      <label class="chk"><input type="radio" name="src" value="new" checked> زيت جديد اشتريناه (سجّله شراء لوحدك)</label>
+      <label class="chk"><input type="radio" name="src" value="new" checked> زيت جديد اشتريناه (هيتسجل شراء لوحده)</label>
       <label class="chk"><input type="radio" name="src" value="old"> من زيت قديم أو متسجل قبل كده</label></div>
     <label id="fillpr">سعر الجرام<input name="pr" type="number" min="0" step="any" inputmode="decimal"></label>
     <p id="fillnote" class="fill-note" hidden></p>

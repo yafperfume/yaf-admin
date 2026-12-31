@@ -725,7 +725,7 @@ function insights(m) {
   const out = [], R = sellRate(), nm = (p) => `<bdi>${esc(p.title)}</bdi>`, need = m.fixed + m.principal + m.ads + m.other;
   if (m.bottles >= 5 && m.sale > 0 && need > 0) {
     const per = m.sale / m.bottles, goal = Math.ceil(need / per);
-    out.push(m.bottles >= goal ? [9, 'ok', `غطيت مصاريف الشهر`, `كل زجاجة جاية بتكسبك حوالي ${money(per)} صافي.`]
+    out.push(m.bottles >= goal ? [9, 'ok', `غطيت مصاريف الشهر`, `كل زجاجة جاية بتكسبك حوالي ${money(per)}.`]
       : [9, 'warn', `فاضل ${goal - m.bottles} ${goal - m.bottles <= 10 && goal - m.bottles > 2 ? 'زجاجات' : 'زجاجة'} وتغطي مصاريف الشهر`, `الزجاجة بتسيب حوالي ${money(per)}، والمصاريف ${money(need)}${m.principal ? ' بالقسط كله' : ''}، يعني محتاج ${goal} وانت بعت ${m.bottles}.`]);
   }
   if (R) {
@@ -778,11 +778,11 @@ function vHome() {
   // الفلوس: ٣ أرقام، وكل رقم تحته معناه
   const oilVal = S.products.filter((p) => oilCounted(p) || byG(p)).reduce((a, p) => a + Math.max(0, +p.oil_stock_g || 0) * (+p.oil_price || 0), 0);
   const cash = m.cashIn - m.cashOut, waitVal = S.orders.filter(WAIT).reduce((a, o) => a + orderMoney(o).goods, 0), inv = shelfValue() + oilVal + waitVal, nz = (n) => (n < 0 ? 'neg' : 'pos');
-  const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(n)}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
+  const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(Math.abs(n))}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
   const moneyCard = `<div class="card mcard"><div class="row nhead"><b>${esc(mfmt.format(mDate(k)))}</b><span class="grow"></span><span class="muted">${m.bottles} زجاجة · ${m.orders} أوردر</span></div>
-    ${mrow(m.net < 0 ? 'صافي الشهر (خسارة)' : 'صافي الربح', m.net, 'بعد كل المصاريف', [['بعنا بـ', m.revenue - m.discount], ['تكلفة اللي اتباع', -m.cogs], ['شحن علينا', -m.freeShip], [m.principal ? 'ثابتة (من القسط الفايدة بس)' : 'مصاريف ثابتة', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية', -m.other]])}
-    ${mrow('حركة الفلوس', cash, cash < 0 ? 'خرج أكتر من اللي دخل' : 'دخل أكتر من اللي خرج', [['دخل من أوردرات استلمت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['ثابتة وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن علينا', -m.freeShip]])}
-    ${mrow('فلوسنا في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بسعر التكلفة`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
+    ${mrow(m.net < 0 ? 'خسرنا الشهر ده' : 'كسبنا الشهر ده', m.net, 'اللي بعناه، ناقص كل اللي اتصرف عليه', [['بعنا بـ', m.revenue - m.discount], ['تمن اللي بعناه علينا', -m.cogs], ['شحن دفعناه إحنا', -m.freeShip], [m.principal ? 'مصاريف كل شهر (من القسط الفايدة بس)' : 'مصاريف كل شهر', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية (تصوير، معرض...)', -m.other]])}
+    ${mrow(cash < 0 ? 'الفلوس اللي في إيدنا قلّت' : 'الفلوس اللي في إيدنا زادت', cash, cash < 0 ? 'صرفنا أكتر من اللي دخل، ومنه بضاعة لسه عندنا' : 'دخل أكتر من اللي صرفناه', [['دخل من أوردرات وصلت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['مصاريف كل شهر وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن دفعناه إحنا', -m.freeShip]])}
+    ${mrow('فلوسنا اللي في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بتمنها علينا مش بسعر البيع`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
     ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
   const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
   // محتاج منك: الحاجات اللي بتبوّظ الحساب لو اتنست
@@ -1565,7 +1565,7 @@ function vReport() {
   const none = sellable().filter((p) => !ms[p.id]);
   return `${rTabs()}<h2>التقرير الشهري <small>بالجنيه · الأوردرات اللي اترفضت أو اتلغت مش محسوبة</small></h2>
   <div class="tbl-wrap"><table>
-    <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">شحن علينا</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
+    <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">بعنا بكام</th><th class="num">الخصومات</th><th class="num">تمن اللي بعناه علينا</th><th class="num">شحن دفعناه إحنا</th><th class="num">المكسب من البيع</th><th class="num">مصاريف كل شهر</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">كسبنا ولا خسرنا</th><th class="num">نسبة الرفض</th><th class="num">اشترينا زيت وخامات بكام</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td><a href="#" data-a="rmonth" data-v="${r.key}">${mfmt.format(mDate(r.key))}</a></td>
       ${cell(r.pieces)}${cell(r.revenue)}${cell(r.discount)}${cell(r.cogs)}${cell(r.freeShip)}${cell(r.sale)}
       ${inp(r.key, 'fixed', Math.round(r.fixed))}${inp(r.key, 'ads', r.ads)}${inp(r.key, 'other', r.otherManual, r.otherAuto ? `<div class="muted" style="font-size:11px">+ ${fmt(r.otherAuto)} من المصروفات</div>` : '')}
@@ -1573,14 +1573,14 @@ function vReport() {
       <td class="num"><a href="#" data-a="expmonth" data-v="${r.key}">${fmt(r.buy)}</a></td></tr>`).join('')}
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
   </table></div>
-  <p class="muted">تكلفة البضاعة = تكلفة كل قطعة (نفس معادلة الشيت) + تغليف كل أوردر (الشنطة والتغليف: ${set('order_pack', 2)} ج للأوردرات الجديدة، والقديمة على سعر يومها). تكلفة الشحن = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. المصاريف الثابتة والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
-  <b>ليه المشتريات (زيت وخامات) مش بتتخصم من صافي الربح؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تكلفة البضاعة" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الكاش في الشهر ده"</b> تحت.</p>
+  <p class="muted">تمن اللي بعناه علينا = تكلفة كل قطعة (نفس معادلة الشيت) + تغليف كل أوردر (الشنطة والتغليف: ${set('order_pack', 2)} ج للأوردرات الجديدة، والقديمة على سعر يومها). شحن دفعناه إحنا = الرقم المسجل على كل أوردر (حسب محافظة الأوردر أو مبلغ يدوي) ناقص اللي العميل دفعه للشحن، والأوردر اللي اترفض شحنه محسوب عليك لأن العميل مادفعش. الأوردرات القديمة اللي ملهاش قيمة مسجلة بتتحسب صفر لحد ما تتظبط. مصاريف كل شهر والإعلانات ومصاريف تانية بتتكتب في الجدول، وبتتحفظ لوحدها، و"المصروف التاني" اللي بيتسجل في المصروفات بيتجمع عليها.<br>
+  <b>ليه الزيت والخامات اللي اشتريناها مش بتتخصم من المكسب؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تمن اللي بعناه علينا" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الفلوس اللي في إيدنا"</b> تحت.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر${st.tolas ? ' · ' + st.tolas + ' تولة' : ''} · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
-  <div class="card cash"><b>الكاش في الشهر ده</b>
+  <div class="card cash"><b>الفلوس اللي في إيدنا: دخل كام وخرج كام؟</b>
     <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
-    <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed + st.principal)}${st.principal ? ' (بالقسط كله)' : ''} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن علينا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
+    <div class="row"><span class="grow">خرج: زيت وخامات ${fmt(st.buy)} + مصاريف كل شهر ${fmt(st.fixed + st.principal)}${st.principal ? ' (بالقسط كله)' : ''} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن دفعناه إحنا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
-    <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
+    <p class="muted" style="margin:6px 0 0">الفرق ده غير المكسب: لو اشتريت زيت كتير الشهر ده، الفلوس اللي في إيدك هتقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
     <div class="card"><b>الأكتر مبيعًا</b>${ranked.length ? `<div class="plan"><ul>${ranked.slice(0, 8).map((r, i) => `<li><span>${i + 1}. <bdi>${esc(r.p.title)}</bdi>${og(r.p)}${nameTag(r.p)}</span><span>${r.x.bottle} زجاجة${r.x.tester ? ' + ' + r.x.tester + ' تستر' : ''}</span></li>`).join('')}</ul></div>` : '<p class="muted">لسه مفيش بيع الشهر ده</p>'}</div>
     ${noneCard(none)}
@@ -1599,7 +1599,7 @@ function noneCard(none) {
 }
 
 // ---------- المصروفات ----------
-const KIND = { oil: 'زيت عطر', materials: 'خامات', other: 'مصروف تاني' };
+const KIND = { oil: 'زيت عطر', materials: 'خامات (علب، شنط، قزاز)', other: 'مصروف تاني (تصوير، معرض، مواصلات)' };
 const KIND_NOTE = {
   oil: 'بيدخل جوه الزجاجة، فتمنه بيتخصم لما الزجاجة تتباع.',
   materials: 'حاجة بتخرج مع الزجاجة للعميل، زي القزاز والعلب والشنط. تمنها بيتخصم لما الزجاجة تتباع.',
@@ -1647,12 +1647,12 @@ function monthCostCard(k) {
   return `<h2 style="margin-top:12px">مصروفات ${esc(mfmt.format(mDate(k)))} <small>بتتحسب لوحدها</small></h2>
   <div class="metrics">
     <div class="m"><p>إجمالي المصروفات</p><b>${money(total)}</b><small>كل اللي تحت</small></div>
-    <div class="m"><p>تكلفة اللي اتباع</p><b>${money(st.cogs)}</b><small>${st.bottles} زجاجة${st.testers ? ' + ' + st.testers + ' تستر' : ''}${st.tolas ? ' + ' + st.tolas + ' تولة' : ''} + تغليف</small></div>
-    <div class="m"><p>شحن علينا</p><b>${money(st.freeShip)}</b><small>${st.refusedShip ? 'منها ' + fmt(st.refusedShip) + ' أوردرات رفض' : 'بعد اللي العميل دفعه'}</small></div>
-    <div class="m"><p>ثابتة + إعلانات</p><b>${money(fixAds)}</b><small>ثابتة ${fmt(st.fixed)} · إعلانات ${fmt(st.ads)}</small></div>
+    <div class="m"><p>تمن اللي بعناه علينا</p><b>${money(st.cogs)}</b><small>${st.bottles} زجاجة${st.testers ? ' + ' + st.testers + ' تستر' : ''}${st.tolas ? ' + ' + st.tolas + ' تولة' : ''} + تغليف</small></div>
+    <div class="m"><p>شحن دفعناه إحنا</p><b>${money(st.freeShip)}</b><small>${st.refusedShip ? 'منها ' + fmt(st.refusedShip) + ' أوردرات رفض' : 'بعد اللي العميل دفعه'}</small></div>
+    <div class="m"><p>مصاريف كل شهر + إعلانات</p><b>${money(fixAds)}</b><small>كل شهر ${fmt(st.fixed)} · إعلانات ${fmt(st.ads)}</small></div>
     <div class="m"><p>مصاريف تانية</p><b>${money(st.other)}</b><small>من التقرير + المسجلة</small></div>
   </div>
-  <p class="muted" style="margin:4px 0 0">الثابتة = ${st.fixedOwn ? 'رقم مكتوب للشهر ده بإيد في التقرير' : fixedLine() || 'مفيش بنود'}. الإعلانات بتتكتب كل شهر في <a href="#" data-a="tab" data-v="report">التقرير</a>.</p>`;
+  <p class="muted" style="margin:4px 0 0">مصاريف كل شهر = ${st.fixedOwn ? 'رقم مكتوب للشهر ده بإيد في التقرير' : fixedLine() || 'مفيش بنود'}. الإعلانات بتتكتب كل شهر في <a href="#" data-a="tab" data-v="report">التقرير</a>.</p>`;
 }
 // المصاريف الثابتة بند بند: بتتعدّل من هنا، والمجموع بيدخل في كل شهر
 function fixedCard(k) {
@@ -1660,15 +1660,15 @@ function fixedCard(k) {
   const own = (S.months[k] || {}).fixed;
   const ownNote = own != null ? `<p class="muted" style="margin:6px 0 0">الشهر ده مكتوب له رقم ثابت بإيد في التقرير (${fmt(own)})، فالبنود مش بتأثر عليه.</p>` : '';
   if (!S.fxEdit) {
-    const rows = S.fixed.map((f) => `<li><span><bdi>${esc(f.name)}</bdi>${prin(f) ? `<br><span class="muted" style="font-size:12px">${fmt(f.amount - prin(f))} فايدة بتتخصم من الربح، و${fmt(prin(f))} بيرجّعوا أصل القرض</span>` : ''}</span><b>${money(f.amount)}</b></li>`).join('');
-    return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedCash())}</b><button class="btn sm" data-a="fxedit">تعديل</button></div>
+    const rows = S.fixed.map((f) => `<li><span><bdi>${esc(f.name)}</bdi>${prin(f) ? `<br><span class="muted" style="font-size:12px">${fmt(f.amount - prin(f))} فايدة بتتخصم من الربح، و${fmt(prin(f))} بيرجّعوا أصل القرض</span>` : ''}</span><b style="white-space:nowrap">${money(f.amount)}</b></li>`).join('');
+    return `<div class="card"><div class="row"><b class="grow">مصاريف كل شهر</b><b>${money(fixedCash())}</b><button class="btn sm" data-a="fxedit">تعديل</button></div>
       ${rows ? `<div class="plan"><ul>${rows}</ul></div>` : '<p class="muted">مفيش بنود.</p>'}
       <p class="muted" style="margin:6px 0 0">من غير إعلانات (الإعلانات بتتكتب كل شهر في التقرير). عشان تغيّر رقم أو تضيف بند، دوس "تعديل".</p>${ownNote}</div>`;
   }
   const rows = S.fixed.map((f) => `<div class="row fx-row" data-fxrow="${f.id}"><input class="grow" style="min-width:0;width:auto" data-fxn value="${esc(f.name)}" aria-label="البند">
       <input type="number" min="0" step="any" data-fxa value="${+f.amount}" style="width:84px;flex:none" aria-label="المبلغ">
       <label style="white-space:nowrap;flex:none;font-size:13px;display:flex;align-items:center;gap:4px"><input type="checkbox" data-fxd style="width:18px;height:18px;margin:0"> شيل</label></div>`).join('');
-  return `<div class="card" id="fxCard"><div class="row"><b class="grow">تعديل المصاريف الثابتة</b></div>
+  return `<div class="card" id="fxCard"><div class="row"><b class="grow">تعديل مصاريف كل شهر</b></div>
     <p class="muted" style="margin:4px 0 8px">غيّر اللي عايزه، ومفيش حاجة هتتحفظ غير لما تدوس "احفظ".</p>
     ${rows}
     <div class="row fx-row"><input class="grow" style="min-width:0;width:auto" data-fxnew-n placeholder="بند جديد (مثلًا: إيجار)"><input data-fxnew-a type="number" min="0" step="any" placeholder="المبلغ" style="width:84px;flex:none"></div>
@@ -1681,11 +1681,11 @@ function profitCard(k) {
   if (!st.orders) return '<div class="card"><b>ربح الشهر</b><p class="muted" style="margin:6px 0 0">لسه مفيش بيع الشهر ده. أول ما أوردر يتسجل، الربح بيتحسب لوحده.</p></div>';
   return `<div class="card profit"><div class="row"><b class="grow">ربح الشهر</b><button class="btn sm" data-tab="report">التفاصيل في التقرير</button></div>
     <div class="row"><span class="grow">بعت ${st.bottles} زجاجة${st.testers - st.gifts ? ' و' + (st.testers - st.gifts) + ' تستر' : ''}${st.tolas ? ' و' + st.tolas + ' تولة' : ''} بسعر البيع${st.discount ? ' بعد الخصم' : ''}${st.gifts ? ' <span class="muted">(+ ' + st.gifts + ' تستر هدية ببلاش)</span>' : ''}</span><b>${money(st.revenue - st.discount)}</b></div>${st.pending ? '<p class="muted" style="margin:0">منهم ' + st.pending + ' أوردر لسه "اتبعت" ومااستلمش، ومحسوبين كأنهم اتباعوا. لو رفضوا، اعملهم رفض.</p>' : ''}
-    <div class="row"><span class="grow">− التكلفة بسعر التكلفة (زيت + كحول + إزاز وعلبة، والتستر الهدية، والتغليف ${fmt(st.pack)} ج)</span><b>${money(st.cogs)}</b></div>
-    <div class="row"><span class="grow">− شحن علينا</span><b>${money(st.freeShip)}</b></div>
-    <div class="row sep"><span class="grow">ربح البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
-    <div class="row"><span class="grow">− ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}${!st.fixedOwn && fixedItems().length ? '<br><span class="muted" style="font-size:12px">الثابتة: ' + fixedLine() + '</span>' : ''}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
-    <div class="row sep"><span class="grow"><b>صافي الربح</b></span><b class="net ${st.net < 0 ? 'neg' : 'pos'}">${money(st.net)}</b></div>
+    <div class="row"><span class="grow">− تمن اللي بعناه علينا (زيت + كحول + إزاز وعلبة، والتستر الهدية، والتغليف ${fmt(st.pack)} ج)</span><b>${money(st.cogs)}</b></div>
+    <div class="row"><span class="grow">− شحن دفعناه إحنا</span><b>${money(st.freeShip)}</b></div>
+    <div class="row sep"><span class="grow">المكسب من البيع</span><b class="${st.sale < 0 ? 'neg' : 'pos'}">${money(st.sale)}</b></div>
+    <div class="row"><span class="grow">− مصاريف كل شهر ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)}${!st.fixedOwn && fixedItems().length ? '<br><span class="muted" style="font-size:12px">مصاريف كل شهر: ' + fixedLine() + '</span>' : ''}</span><b>${money(st.fixed + st.ads + st.other)}</b></div>
+    <div class="row sep"><span class="grow"><b>${st.net < 0 ? 'خسرنا' : 'كسبنا'} الشهر ده</b></span><b class="net ${st.net < 0 ? 'neg' : 'pos'}">${money(Math.abs(st.net))}</b></div>
     <p class="muted" style="margin:6px 0 0">تكلفة الزجاجة بتتحسب لوحدها من سعر الزيت والجرامات، فالربح بيطلع صح حتى لو ماسجلتش مصروفات. الزيت والخامات اللي بتسجلها هنا بتوريك الفلوس اللي خرجت بس.</p></div>`;
 }
 // قيمة البضاعة اللي على الرف، متقسمة زي معادلة الشيت (للمعلومة بس، مش مصروف)
@@ -1963,7 +1963,7 @@ async function importSheet(file) {
       ${d.missing.length ? `<details><summary>عطور على Shopify ومش لاقيها في الشيت (${d.missing.length})</summary><p class="muted">مش هيتغيّر فيها حاجة. لو موجودة في الشيت باسم تاني، اكتب اسمها في عمود "اسم البراند".</p><ul>${li(d.missing)}</ul></details>` : ''}
       ${d.dup.length ? `<details><summary>اتسابوا عشان الاسم متكرر (${d.dup.length})</summary><ul>${li(d.dup)}</ul></details>` : ''}
       </div>
-      <p class="muted">أسعار البيع بتيجي من Shopify، والأوردرات القديمة بتفضل بتكلفتها وقت البيع.${d.sets.fixed_default != null ? ' الشهور اللي فاتت هتفضل بالمصاريف الثابتة القديمة.' : ''}</p>
+      <p class="muted">أسعار البيع بتيجي من Shopify، والأوردرات القديمة بتفضل بتكلفتها وقت البيع.${d.sets.fixed_default != null ? ' الشهور اللي فاتت هتفضل بمصاريفها القديمة.' : ''}</p>
       ${nothing ? '<p class="muted">مفيش أي تغيير في الأرقام. الموقع ماشي على نفس أرقام الشيت. تقدر تحفظ الملف كآخر نسخة برضه (لو عدّلت حاجة تانية فيه زي العروض).</p>' : ''}
       <div class="row"><span class="grow"></span><button class="btn" data-a="close">إلغاء</button><button class="btn primary" id="impOk">${nothing ? 'احفظها كآخر نسخة' : 'طبّق واحفظها كآخر نسخة'}</button></div>`);
     $('#impOk').onclick = () => run(async () => {

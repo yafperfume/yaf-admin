@@ -617,16 +617,20 @@ function orderMoney(o) {
 }
 // المصاريف الثابتة: مجموع البنود (المصور، القرض، ...). لو مفيش بنود نرجع للرقم القديم
 const fixedItems = () => (S.fixed || []).filter((f) => +f.amount);
-const fixedTotal = () => (S.fixed ? S.fixed.reduce((a, f) => a + (+f.amount || 0), 0) : set('fixed_default', 0));
-const fixedLine = () => fixedItems().map((f) => `<bdi>${esc(f.name)}</bdi> ${fmt(f.amount)}`).join(' + ');
+// قسط القرض: الفايدة بس مصروف، وباقي القسط بيرجّع أصل القرض (بيخرج من الكاش ومش بيتخصم من الربح)
+const prin = (f) => Math.min(+f.amount || 0, +f.principal || 0);
+const fixedCash = () => (S.fixed ? S.fixed.reduce((a, f) => a + (+f.amount || 0), 0) : set('fixed_default', 0));
+const fixedPrin = () => (S.fixed || []).reduce((a, f) => a + prin(f), 0);
+const fixedTotal = () => Math.round((fixedCash() - fixedPrin()) * 100) / 100;
+const fixedLine = () => fixedItems().map((f) => `<bdi>${esc(f.name)}</bdi>${prin(f) ? ' (الفايدة بس)' : ''} ${fmt(f.amount - prin(f))}`).join(' + ');
 // قبل ما بند ثابت يتغيّر: الشهور اللي فاتت (اللي فيها حركة) تتثبّت على المجموع القديم، فالتغيير يبدأ من الشهر ده
 async function pinPastMonths() {
-  const now = mKey(new Date()), old = fixedTotal();
+  const now = mKey(new Date()), old = fixedTotal(), oldPrin = fixedPrin();
   const ks = new Set([...S.orders.map((o) => mKey(o.created_at)), ...(S.purchases || []).map((x) => mKey(x.at)), ...Object.keys(S.months)]);
   for (const k of ks) {
     if (k >= now || S.months[k]?.fixed != null) continue;
     const cur = S.months[k] || {};
-    const row = { month: k + '-01', fixed: old, ads: +cur.ads || 0, other: +cur.other || 0 };
+    const row = { month: k + '-01', fixed: old, principal: oldPrin, ads: +cur.ads || 0, other: +cur.other || 0 };
     await API.saveMonth(row); S.months[k] = { ...cur, ...row };
   }
 }
@@ -651,6 +655,7 @@ function monthStats(key) {
   r.sale = r.revenue - r.discount - r.cogs - r.freeShip;
   const mo = S.months[key] || {};
   r.fixed = mo.fixed ?? fixedTotal();
+  r.principal = mo.principal != null ? +mo.principal : fixedPrin(); // أصل القرض: كاش بس
   r.fixedOwn = mo.fixed != null; // الشهر ده ليه رقم مكتوب بإيد
   r.ads = +mo.ads || 0; r.otherManual = +mo.other || 0;
   // المصروفات المسجلة في الشهر
@@ -664,7 +669,7 @@ function monthStats(key) {
   r.net = r.sale - r.fixed - r.ads - r.other;
   // الكاش: اللي دخل فعلًا (أوردرات استلمت) واللي خرج (كل المصروفات)
   r.cashIn = out.filter((o) => o.status === 'delivered').reduce((a, o) => a + (+o.subtotal || 0) - (+o.discount || 0), 0);
-  r.cashOut = r.buy + r.other + r.fixed + r.ads + r.freeShip;
+  r.cashOut = r.buy + r.other + r.fixed + r.principal + r.ads + r.freeShip;
   const refused = os.filter((o) => o.status === 'refused').length;
   const decided = os.filter((o) => o.status === 'delivered' || o.status === 'refused').length;
   r.refused = refused; r.refuseRate = decided ? refused / decided : null;
@@ -717,11 +722,11 @@ function sellRate() { // معدل البيع في الشهر، من آخر 30 ي
   const m = soldSince(30), n = sumVals(m); return n ? { m, n, days: Math.round(days), perMonth: n / days * 30 } : null;
 }
 function insights(m) {
-  const out = [], R = sellRate(), nm = (p) => `<bdi>${esc(p.title)}</bdi>`, need = m.fixed + m.ads + m.other;
+  const out = [], R = sellRate(), nm = (p) => `<bdi>${esc(p.title)}</bdi>`, need = m.fixed + m.principal + m.ads + m.other;
   if (m.bottles >= 5 && m.sale > 0 && need > 0) {
     const per = m.sale / m.bottles, goal = Math.ceil(need / per);
     out.push(m.bottles >= goal ? [9, 'ok', `غطيت مصاريف الشهر`, `كل زجاجة جاية بتكسبك حوالي ${money(per)} صافي.`]
-      : [9, 'warn', `فاضل ${goal - m.bottles} ${goal - m.bottles <= 10 && goal - m.bottles > 2 ? 'زجاجات' : 'زجاجة'} وتغطي مصاريف الشهر`, `الزجاجة بتسيب حوالي ${money(per)}، والمصاريف ${money(need)}، يعني محتاج ${goal} وانت بعت ${m.bottles}.`]);
+      : [9, 'warn', `فاضل ${goal - m.bottles} ${goal - m.bottles <= 10 && goal - m.bottles > 2 ? 'زجاجات' : 'زجاجة'} وتغطي مصاريف الشهر`, `الزجاجة بتسيب حوالي ${money(per)}، والمصاريف ${money(need)}${m.principal ? ' بالقسط كله' : ''}، يعني محتاج ${goal} وانت بعت ${m.bottles}.`]);
   }
   if (R) {
     const L = sellable().filter((p) => !byG(p)), tot = L.reduce((a, p) => a + p.have, 0), mon = tot / R.perMonth;
@@ -775,8 +780,8 @@ function vHome() {
   const cash = m.cashIn - m.cashOut, waitVal = S.orders.filter(WAIT).reduce((a, o) => a + orderMoney(o).goods, 0), inv = shelfValue() + oilVal + waitVal, nz = (n) => (n < 0 ? 'neg' : 'pos');
   const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(n)}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
   const moneyCard = `<div class="card mcard"><div class="row nhead"><b>${esc(mfmt.format(mDate(k)))}</b><span class="grow"></span><span class="muted">${m.bottles} زجاجة · ${m.orders} أوردر</span></div>
-    ${mrow(m.net < 0 ? 'صافي الشهر (خسارة)' : 'صافي الربح', m.net, 'بعد كل المصاريف', [['بعنا بـ', m.revenue - m.discount], ['تكلفة اللي اتباع', -m.cogs], ['شحن علينا', -m.freeShip], ['مصاريف ثابتة', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية', -m.other]])}
-    ${mrow('حركة الفلوس', cash, cash < 0 ? 'خرج أكتر من اللي دخل' : 'دخل أكتر من اللي خرج', [['دخل من أوردرات استلمت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['ثابتة وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ['شحن علينا', -m.freeShip]])}
+    ${mrow(m.net < 0 ? 'صافي الشهر (خسارة)' : 'صافي الربح', m.net, 'بعد كل المصاريف', [['بعنا بـ', m.revenue - m.discount], ['تكلفة اللي اتباع', -m.cogs], ['شحن علينا', -m.freeShip], [m.principal ? 'ثابتة (من القسط الفايدة بس)' : 'مصاريف ثابتة', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية', -m.other]])}
+    ${mrow('حركة الفلوس', cash, cash < 0 ? 'خرج أكتر من اللي دخل' : 'دخل أكتر من اللي خرج', [['دخل من أوردرات استلمت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['ثابتة وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن علينا', -m.freeShip]])}
     ${mrow('فلوسنا في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بسعر التكلفة`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
     ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
   const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
@@ -1563,7 +1568,7 @@ function vReport() {
     <thead><tr><th>الشهر</th><th class="num">القطع المباعة</th><th class="num">الإيراد</th><th class="num">الخصومات</th><th class="num">تكلفة البضاعة</th><th class="num">شحن علينا</th><th class="num">ربح البيع</th><th class="num">المصاريف الثابتة</th><th class="num">الإعلانات</th><th class="num">مصاريف تانية</th><th class="num">صافي الربح</th><th class="num">نسبة الرفض</th><th class="num">المشتريات (فلوس خرجت)</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td><a href="#" data-a="rmonth" data-v="${r.key}">${mfmt.format(mDate(r.key))}</a></td>
       ${cell(r.pieces)}${cell(r.revenue)}${cell(r.discount)}${cell(r.cogs)}${cell(r.freeShip)}${cell(r.sale)}
-      ${inp(r.key, 'fixed', r.fixed)}${inp(r.key, 'ads', r.ads)}${inp(r.key, 'other', r.otherManual, r.otherAuto ? `<div class="muted" style="font-size:11px">+ ${fmt(r.otherAuto)} من المصروفات</div>` : '')}
+      ${inp(r.key, 'fixed', Math.round(r.fixed))}${inp(r.key, 'ads', r.ads)}${inp(r.key, 'other', r.otherManual, r.otherAuto ? `<div class="muted" style="font-size:11px">+ ${fmt(r.otherAuto)} من المصروفات</div>` : '')}
       <td class="num ${r.net < 0 ? 'neg' : 'pos'}"><b>${fmt(r.net)}</b></td><td class="num">${r.refuseRate == null ? '—' : Math.round(r.refuseRate * 100) + '%'}</td>
       <td class="num"><a href="#" data-a="expmonth" data-v="${r.key}">${fmt(r.buy)}</a></td></tr>`).join('')}
     <tr class="total"><td>الإجمالي</td>${cell(tot.pieces)}${cell(tot.revenue)}${cell(tot.discount)}${cell(tot.cogs)}${cell(tot.freeShip)}${cell(tot.sale)}${cell(tot.fixed)}${cell(tot.ads)}${cell(tot.other)}${cell(tot.net)}<td></td>${cell(tot.buy)}</tr></tbody>
@@ -1573,7 +1578,7 @@ function vReport() {
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر${st.tolas ? ' · ' + st.tolas + ' تولة' : ''} · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الكاش في الشهر ده</b>
     <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
-    <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed)} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن علينا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
+    <div class="row"><span class="grow">خرج: مشتريات ${fmt(st.buy)} + ثابتة ${fmt(st.fixed + st.principal)}${st.principal ? ' (بالقسط كله)' : ''} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن علينا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
     <p class="muted" style="margin:6px 0 0">الفرق ده غير صافي الربح: لو اشتريت زيت كتير الشهر ده، الكاش هيطلع أقل، بس الزيت لسه عندك وهيتباع.</p></div>
   <div class="two">
@@ -1655,8 +1660,8 @@ function fixedCard(k) {
   const own = (S.months[k] || {}).fixed;
   const ownNote = own != null ? `<p class="muted" style="margin:6px 0 0">الشهر ده مكتوب له رقم ثابت بإيد في التقرير (${fmt(own)})، فالبنود مش بتأثر عليه.</p>` : '';
   if (!S.fxEdit) {
-    const rows = S.fixed.map((f) => `<li><span><bdi>${esc(f.name)}</bdi></span><b>${money(f.amount)}</b></li>`).join('');
-    return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedTotal())}</b><button class="btn sm" data-a="fxedit">تعديل</button></div>
+    const rows = S.fixed.map((f) => `<li><span><bdi>${esc(f.name)}</bdi>${prin(f) ? `<br><span class="muted" style="font-size:12px">${fmt(f.amount - prin(f))} فايدة بتتخصم من الربح، و${fmt(prin(f))} بيرجّعوا أصل القرض</span>` : ''}</span><b>${money(f.amount)}</b></li>`).join('');
+    return `<div class="card"><div class="row"><b class="grow">المصاريف الثابتة كل شهر</b><b>${money(fixedCash())}</b><button class="btn sm" data-a="fxedit">تعديل</button></div>
       ${rows ? `<div class="plan"><ul>${rows}</ul></div>` : '<p class="muted">مفيش بنود.</p>'}
       <p class="muted" style="margin:6px 0 0">من غير إعلانات (الإعلانات بتتكتب كل شهر في التقرير). عشان تغيّر رقم أو تضيف بند، دوس "تعديل".</p>${ownNote}</div>`;
   }
@@ -2708,8 +2713,8 @@ document.addEventListener('click', (e) => {
       else if (na) bad = 'اكتب اسم البند الجديد';
       if (bad) { toast(bad); break; }
       if (!ch.length) { S.fxEdit = false; render(); toast('مفيش تغيير'); break; }
-      const after = fixedTotal() + ch.reduce((a, c) => a + (c.del ? -(+c.del.amount || 0) : (+c.row.amount || 0) - (c.row.id ? +S.fixed.find((x) => x.id === c.row.id).amount || 0 : 0)), 0);
-      ask('تحفظ التعديلات دي؟', ch.map((c) => c.line).join('<br>') + `<br><br>المجموع: ${fmt(fixedTotal())} ← <b>${fmt(after)}</b> في الشهر. الشهور اللي فاتت بتفضل على القديم.`, 'احفظ', () => run(async () => {
+      const after = fixedCash() + ch.reduce((a, c) => a + (c.del ? -(+c.del.amount || 0) : (+c.row.amount || 0) - (c.row.id ? +S.fixed.find((x) => x.id === c.row.id).amount || 0 : 0)), 0);
+      ask('تحفظ التعديلات دي؟', ch.map((c) => c.line).join('<br>') + `<br><br>المجموع: ${fmt(fixedCash())} ← <b>${fmt(after)}</b> في الشهر. الشهور اللي فاتت بتفضل على القديم.`, 'احفظ', () => run(async () => {
         await pinPastMonths();
         for (const c of ch) { if (c.del) await API.delFixed(c.del.id); else await API.saveFixed(c.row); }
         S.fxEdit = false; await reload();

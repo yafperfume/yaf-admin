@@ -374,7 +374,14 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .s-kind button:disabled{opacity:.3;cursor:not-allowed}
 .s-q{min-width:18px;text-align:center}
 .s-line{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}
+.s-line{flex-wrap:wrap}
 .s-line:last-child{border:0}
+.s-src{flex:1 0 100%;display:flex!important;align-items:center;gap:8px}
+.s-src span{white-space:nowrap}
+.s-src select{flex:1;min-width:0;padding:7px 9px;color:var(--tx)}
+.s-src.ask span{color:var(--bad);font-weight:700}
+.s-src.ask select{border-color:var(--bad)}
+.extra-disc[hidden]{display:none}
 .s-next{text-align:center;font-weight:700;color:var(--wine2)}
 .s-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--bd);margin-top:8px;padding-top:6px}
 .s-total b{font-size:32px;color:var(--wine)}

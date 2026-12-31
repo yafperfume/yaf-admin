@@ -182,7 +182,7 @@ function demoApi() {
     const ids = [];
     for (const it of o.order_items) {
       const p = P(it.product_id); if (!p) continue;
-      if (it.kind === 'bottle') { p.have = Math.max(0, p.have - sign * it.qty); ids.push(p.id); }
+      if (it.kind === 'bottle') { if (it.made && sign > 0) { log(p.id, 'have', it.made, 'اتسجلت وقت البيع'); p.have += it.made; it.made = 0; } p.have = Math.max(0, p.have - sign * it.qty); ids.push(p.id); }
       else p.oil_stock_g = Math.max(0, p.oil_stock_g - sign * it.qty * (p.oil_g ?? 15) * sv('tester_ml') / sv('bottle_ml'));
     }
     return ids;
@@ -194,7 +194,7 @@ function demoApi() {
       note: p.note || null, created_at: p.created_at || new Date().toISOString(), created_by: p.source === 'shopify' ? 'shopify' : ME,
       order_items: (p.items || []).map((it) => {
         const pr = P(it.product_id);
-        return { product_id: it.product_id, title: it.title || pr?.title, kind: it.kind || 'bottle', qty: +it.qty || 1,
+        return { holder: it.holder || null, made: it.made || 0, product_id: it.product_id, title: it.title || pr?.title, kind: it.kind || 'bottle', qty: +it.qty || 1,
           unit_price: it.unit_price ?? priceOf(pr, it.kind), unit_cost: pr ? cost(pr, it.kind) : 0 };
       }),
     };
@@ -264,7 +264,7 @@ function demoApi() {
       log(null, 'sheet', null, `رفع نسخة جديدة من شيت التسعير: ${file.name}${meta.changes ? ' · ' + meta.changes : ''}`);
     },
     async sheetUrl(f) { return f.path; },
-    load: () => wait({ counted: D.products.filter((p) => p.have > 0).map((p) => p.id), products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })), fixed: D.fixed.map((f) => ({ ...f })) }),
+    load: () => wait({ holdings: D.products.map((p, i) => ({ product_id: p.id, holder: D.members[i % 3].email, qty: p.have })), counted: D.products.filter((p) => p.have > 0).map((p) => p.id), products: D.products, settings: D.settings, months: D.months, orders: D.orders, log: D.log, members: D.members, purchases: D.purchases, sheets: D.sheets.map((s) => ({ ...s })), fixed: D.fixed.map((f) => ({ ...f })) }),
     async rpc(fn, a) {
       let r;
       if (fn === 'adjust_have') {
@@ -1154,13 +1154,14 @@ function profitRows(o) {
   if (isCostOut(o)) return '';
   const extra = +o.extra_discount || 0, offer = Math.max(0, (+o.discount || 0) - extra);
   const disc = offer || extra ? `<div class="row o-disc"><span class="muted grow">الخصم: ${[offer ? 'عرض ' + fmt(offer) : '', extra ? '<b class="gold-t">إضافي ' + fmt(extra) + '</b>' : ''].filter(Boolean).join(' + ')}</span><b>−${money(offer + extra)}</b></div>` : '';
+  const up = +o.discount < 0 ? `<div class="row o-disc"><span class="muted grow">سعر خاص أعلى من العادي</span><b>+${money(-o.discount)}</b></div>` : '';
   if (o.status === 'cancelled') return disc + '<div class="row o-pr"><span class="muted grow">اتلغى: الزجاجات رجعت، ومفيش مكسب ولا تكلفة</span></div>';
   const m = orderMoney(o);
   if (o.status === 'refused') return disc + `<div class="row o-pr"><span class="muted grow">رفض: الزجاجات رجعت، بس الشحن اتدفع${o.shipping_cost == null ? ' (لسه ماتسجلش)' : ''}</span><b class="neg">${money(m.profit)}</b></div>`;
   const parts = ['بضاعة ' + fmt(m.goods), 'تغليف ' + fmt(m.pack)];
   if (m.ship > 0) parts.push('شحن ' + fmt(m.ship)); else if (m.ship < 0) parts.push('العميل دفع شحن زيادة ' + fmt(-m.ship));
   const pct = m.sales > 0 ? Math.round(m.profit / m.sales * 100) + '%' : '';
-  return disc + `<div class="o-pr"><div class="row"><span class="muted grow">التكلفة: ${parts.join(' + ')}</span><b>${money(m.cost)}</b></div>
+  return disc + up + `<div class="o-pr"><div class="row"><span class="muted grow">التكلفة: ${parts.join(' + ')}</span><b>${money(m.cost)}</b></div>
     <div class="row"><span class="grow"><b>المكسب</b>${WAIT(o) ? ' <span class="muted">(مش محسوب لحد ما يتشحن)</span>' : o.status === 'sent' ? ' <span class="muted">(لما يستلم)</span>' : ''}</span><span class="muted">${pct}</span><b class="${m.profit < 0 ? 'neg' : 'pos'}">${money(m.profit)}</b></div></div>`;
 }
 // أوردر اتبعت: بقاله كام يوم؟ لو عدّى LATE_DAYS ولسه مااستلمش = متأخر
@@ -1247,7 +1248,7 @@ function orderForm(edit = null) {
     <div class="row"><label class="grow">اسم العميل<input name="customer"></label><label class="grow">التليفون<input name="phone" type="tel" dir="ltr"></label></div>
     <details class="more-opts"><summary>تفاصيل أكتر (الحالة، خصم العرض، ملاحظة)</summary>
       <label>الحالة<select name="status"><option value="wait">لسه هيتشحن</option><option value="sent" selected>اتبعت</option><option value="delivered">استلم</option>${edit ? '<option value="refused">رفض</option><option value="cancelled">اتلغى</option>' : ''}</select></label>
-      <label>خصم العرض (ج) <span class="muted">بيتحسب لوحده من سلم العروض</span><input name="discount" type="number" min="0" value="0"></label>
+      <label>خصم العرض (ج) <span class="muted">بيتحسب لوحده من سلم العروض</span><input name="discount" type="number" step="any" value="0"></label>
       <label>ملاحظة<input name="note"></label>
     </details>
     <div class="row"><b id="osum" class="grow"></b><button type="button" class="btn" data-a="close">إلغاء</button><button class="btn primary" type="submit">حفظ</button></div>
@@ -1273,8 +1274,8 @@ function fillOrderForm(o) {
   if (!g && o.city) fe.city.insertAdjacentHTML('beforeend', `<option value="${esc(o.city)}">${esc(o.city)}</option>`);
   fe.city.value = g || o.city || '';
   const ex = +o.extra_discount || 0;
-  fe.discount.value = Math.max(0, (+o.discount || 0) - ex); fe.extra.value = ex; fe.extra_unit.value = 'egp';
-  if (ex) fe.discount.dataset.touched = '1'; // خصم العرض يفضل زي ما اتسجل
+  fe.discount.value = (+o.discount || 0) - ex; fe.extra.value = ex; fe.extra_unit.value = 'egp';
+  if (ex || +o.discount < 0 || /^سعر خاص/.test(o.note || '')) fe.discount.dataset.touched = '1'; // خصم العرض يفضل زي ما اتسجل
   fe.note.value = o.note || '';
   const rows = $('#irows'); rows.innerHTML = '';
   const giftIt = o.items.find((i) => i.kind === 'tester' && +i.unit_price === 0);
@@ -1371,7 +1372,7 @@ const MEN = new Set(["15504593322135", "15504594665623", "15504594600087", "1550
 const WOMEN = new Set(["15504593453207", "15504593485975", "15504594534551", "15504594567319", "15504595124375", "15504698146967", "15504698179735", "15504698278039", "15504698409111", "15522796044439", "15522796142743"]);
 const genderOf = (p) => (byG(p) ? 'musk' : MEN.has(p.id) ? 'm' : WOMEN.has(p.id) ? 'w' : 'u');
 const GENDER_AR = { m: 'رجالي', w: 'حريمي', u: 'للجنسين', musk: 'مسك' };
-const newSale = () => ({ lines: [], gift: '', extra: '', unit: 'egp', customer: '', phone: '' });
+const newSale = () => ({ lines: [], gift: '', extra: '', unit: 'egp', special: '', customer: '', phone: '' });
 S.sale = newSale(); S.sq = ''; S.sfilter = 'all';
 const saleKey = () => 'yafSale:' + myEmail();
 function keepSale() { try { if (S.sale.lines.length) localStorage.setItem(saleKey(), JSON.stringify({ at: Date.now(), sale: S.sale })); else localStorage.removeItem(saleKey()); } catch (_) {} }
@@ -1388,7 +1389,6 @@ function saleShort(lines) {
   for (const l of lines) {
     const p = prod(l.id); if (!p) return 'فيه عطر مابقاش موجود';
     if (isMusk(p)) { left[p.id] = g(p.id) - l.n * (l.k === 'tola' ? tg : p.oil_g || 15); if (left[p.id] < 0) return `«${p.title}» الجرامات المتاحة ماتكفيش`; }
-    else if (!isPack(p) && l.k === 'bottle' && l.n > availOf(p)) { const a = availOf(p); return a > 0 ? `«${p.title}» المتاح منه ${a} بس` : `«${p.title}» خلص`; }
   }
   for (const l of lines) {
     const p = prod(l.id); if (!isPack(p)) continue;
@@ -1397,6 +1397,22 @@ function saleShort(lines) {
     if (need > 0) return `«${p.title}» المسك المتاح مايكفيش`;
   }
   return '';
+}
+// الزجاجة طالعة من عند مين؟ h = متسجلة عنده · n = معمولة ومش متسجلة (بتتسجل عنده وقت البيع) · mix = متقسمة بيننا
+const needSrc = (l) => l.k === 'bottle' && !byG(prod(l.id));
+function srcOf(l) {
+  const has = (e) => S.hold?.[l.id]?.[e] || 0, me = myEmail(), all = [me, ...people().filter((e) => e !== me)], nm = (e) => (e === me ? 'معايا أنا' : 'من عند ' + who(e));
+  const reg = all.filter((e) => has(e) >= l.n).map((e) => ({ v: 'h:' + e, e, made: 0, t: `${nm(e)} (${e === me ? 'معايا' : 'عنده'} ${has(e)})` }));
+  if (!reg.length && all.reduce((a, e) => a + has(e), 0) >= l.n) reg.push({ v: 'mix', e: '', made: 0, t: 'متقسمة بيننا' });
+  const fresh = all.filter((e) => has(e) < l.n).map((e) => ({ v: 'n:' + e, e, made: l.n - has(e), t: `${e === me ? 'أنا عملتها' : who(e) + ' عملها'} · سجّل ${l.n - has(e)} جديدة` }));
+  const opts = [...reg, ...fresh], want = l.src || '';
+  const cur = opts.find((o) => o.v === want) || (want.startsWith('n:') && reg.find((o) => o.e === want.slice(2))) || (!want && reg.find((o) => o.e === me)) || null;
+  return { reg, fresh, cur };
+}
+function srcPick(l) {
+  if (!needSrc(l)) return '';
+  const { reg, fresh, cur } = srcOf(l), op = (o) => `<option value="${esc(o.v)}"${cur === o ? ' selected' : ''}>${esc(o.t)}</option>`;
+  return `<label class="s-src${cur ? '' : ' ask'}"><span>من عند مين؟</span><select data-ssrc="${l.id}"><option value=""${cur ? ' hidden' : ''}>اختار…</option>${reg.length ? `<optgroup label="متسجلة في المخزون">${reg.map(op).join('')}</optgroup>` : ''}${fresh.length ? `<optgroup label="معمولة ومش متسجلة">${fresh.map(op).join('')}</optgroup>` : ''}</select></label>`;
 }
 function saleWith(id, k, d) {
   const lines = S.sale.lines.map((l) => ({ ...l })), l = lines.find((x) => x.id === id && x.k === k);
@@ -1411,7 +1427,10 @@ function saleSum() {
   }
   const of = handOffer(n), offer = offerAmt(bsub, of.pct, true), base = sub - offer;
   const x = Math.max(0, +S.sale.extra || 0), extra = Math.min(base, S.sale.unit === 'pct' ? Math.round(base * Math.min(x, 100) / 100) : x);
-  return { n, pieces, sub, of, offer, extra, total: base - extra };
+  // سعر خاص: المبلغ اللي اتقبض فعلاً للبيعة كلها. الفرق عن السعر بعد العرض = خصم إضافي (ولو أعلى من السعر بيتسجل زيادة)
+  const sp = Math.max(0, +S.sale.special || 0);
+  if (sp) return { n, pieces, sub, of, offer: Math.min(offer, sub - sp), extra: Math.max(0, base - sp), total: sp, special: sp, normal: base };
+  return { n, pieces, sub, of, offer, extra, total: base - extra, special: 0, normal: base };
 }
 const ladder = () => [[2, handTwo(), ''], [3, 10, ''], [4, 15, '+ تستر هدية'], [5, 20, '+ تستر هدية']].filter((x) => x[1] > 0);
 function offerStrip() {
@@ -1421,10 +1440,10 @@ function offerStrip() {
 function sellCard(p) {
   const mus = byG(p), none = kindsOf(p).filter((k) => k !== 'tester').every((k) => availOf(p, k) <= 0);
   const mine = S.hold?.[p.id]?.[myEmail()] || 0, a = availOf(p);
-  const stock = isPack(p) ? (a > 0 ? `المتاح ${a}` : 'خلص') : isMusk(p) ? (none ? 'خلص' : `المتاح ${availOf(p, 'tola')} تولة أو ${a} برفان`) : a > 0 ? `المتاح ${a} · معاك ${mine}` : 'الزجاجة خلصت';
+  const stock = isPack(p) ? (a > 0 ? `المتاح ${a}` : 'خلص') : isMusk(p) ? (none ? 'خلص' : `المتاح ${availOf(p, 'tola')} تولة أو ${a} برفان`) : a > 0 ? `المتاح ${a} · معاك ${mine}` : 'مفيش منه متسجل · لو بعته دوس + وهيتسجل عند الحساب';
   return `<div class="card s-card${none ? ' s-none' : ''}">
     <div class="row"><div class="grow"><bdi class="p-name">${esc(p.title)}</bdi>${!mus && origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}</div><span class="pill">${GENDER_AR[genderOf(p)]}</span></div>
-    <div class="s-kinds">${kindsOf(p).map((k) => { const q = saleQty(p.id, k), off = k !== 'tester' && availOf(p, k) <= 0; return `<div class="s-kind${q ? ' on' : ''}"><div class="grow"><span>${kindName(p, k).replace(/ \d+ مل/, '')}</span><b>${money(priceOf(p, k))}</b></div>${q ? `<button data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${q}</b>` : ''}<button class="plus" data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="1" aria-label="زوّد ${kindName(p, k)}"${off ? ' disabled' : ''}>+</button></div>`; }).join('')}</div>
+    <div class="s-kinds">${kindsOf(p).map((k) => { const q = saleQty(p.id, k), off = k !== 'tester' && byG(p) && availOf(p, k) <= 0; return `<div class="s-kind${q ? ' on' : ''}"><div class="grow"><span>${kindName(p, k).replace(/ \d+ مل/, '')}</span><b>${money(priceOf(p, k))}</b></div>${q ? `<button data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${q}</b>` : ''}<button class="plus" data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="1" aria-label="زوّد ${kindName(p, k)}"${off ? ' disabled' : ''}>+</button></div>`; }).join('')}</div>
     <div class="p-sub">${stock}</div></div>`;
 }
 function sellList() {
@@ -1448,10 +1467,13 @@ function renderSellBar() {
   bar.hidden = !on; document.body.classList.toggle('has-sell', on);
   if (!on) return;
   const s = saleSum(), nx = nextOffer(s.n);
-  bar.innerHTML = `<div class="grow"><b>${money(s.total)}</b>${s.offer ? ` <s>${money(s.sub)}</s>` : ''}<small>${s.pieces} قطعة${s.of.pct ? ` · خصم ${s.of.pct}%${s.of.gift ? ' + تستر هدية' : ''}` : ''}${s.n && nx ? `<br>${nx}` : ''}</small></div><button class="btn primary" data-a="scheck">الحساب</button>`;
+  bar.innerHTML = `<div class="grow"><b>${money(s.total)}</b>${s.sub > s.total ? ` <s>${money(s.sub)}</s>` : ''}<small>${s.pieces} قطعة${s.special ? ' · سعر خاص' : ''}${s.of.pct ? ` · خصم ${s.of.pct}%${s.of.gift ? ' + تستر هدية' : ''}` : ''}${s.n && nx ? `<br>${nx}` : ''}</small></div><button class="btn primary" data-a="scheck">الحساب</button>`;
 }
 function saleTotals() {
   const s = saleSum();
+  if (s.special) return `<div class="row"><span class="grow">السعر العادي${s.normal < s.sub ? ` بعد خصم ${s.of.pct}%` : ''}</span><s>${money(s.normal)}</s></div>
+    ${s.total !== s.normal ? `<div class="row"><span class="grow">${s.total < s.normal ? 'أقل من العادي بـ' : 'أعلى من العادي بـ'}</span><span>${money(Math.abs(s.normal - s.total))}</span></div>` : ''}
+    <div class="s-total"><span>المطلوب (سعر خاص)</span><b>${money(s.total)}</b></div>`;
   return `<div class="row"><span class="grow">السعر</span><span>${money(s.sub)}</span></div>
     ${s.offer ? `<div class="row pos"><span class="grow">عرض ${s.n} زجاجات (${s.of.pct}%)</span><span>− ${money(s.offer)}</span></div>` : ''}
     ${s.extra ? `<div class="row pos"><span class="grow">خصم إضافي</span><span>− ${money(s.extra)}</span></div>` : ''}
@@ -1462,12 +1484,13 @@ function openCheckout() {
   if (!S.sale.lines.length) { closeModal(); return; }
   const x = S.sale, s = saleSum(), nx = nextOffer(s.n);
   openModal(`<h3>الحساب</h3><div class="form" id="scheck">
-    <div class="card">${x.lines.map((l) => { const p = prod(l.id); return `<div class="s-line"><div class="grow"><bdi>${esc(p.title)}</bdi><div class="p-sub">${kindName(p, l.k)} · ${money(priceOf(p, l.k))}</div></div><button data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${l.n}</b><button class="plus" data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="1" aria-label="زوّد واحدة">+</button></div>`; }).join('')}</div>
+    <div class="card">${x.lines.map((l) => { const p = prod(l.id); return `<div class="s-line"><div class="grow"><bdi>${esc(p.title)}</bdi><div class="p-sub">${kindName(p, l.k)} · ${money(priceOf(p, l.k))}</div></div><button data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${l.n}</b><button class="plus" data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="1" aria-label="زوّد واحدة">+</button>${srcPick(l)}</div>`; }).join('')}</div>
     ${s.n && nx ? `<div class="s-next">${nx}</div>` : ''}
     ${s.of.gift ? `<label class="gift-box">🎁 التستر الهدية: اختار الريحة<select data-sx="gift"><option value="">لسه ماختارش</option>${sellable().filter((p) => !byG(p)).map((p) => `<option value="${p.id}"${x.gift === p.id ? ' selected' : ''}>${optName(p)}</option>`).join('')}</select></label>` : ''}
-    <div class="extra-disc"><label class="grow">خصم إضافي<input data-sx="extra" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${esc(x.extra)}"></label>
+    <div class="extra-disc" id="sextra"${s.special ? ' hidden' : ''}><label class="grow">خصم إضافي<input data-sx="extra" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${esc(x.extra)}"></label>
       <label>بـ<select data-sx="unit"><option value="egp">جنيه</option><option value="pct"${x.unit === 'pct' ? ' selected' : ''}>%</option></select></label></div>
     <div id="stot" class="card">${saleTotals()}</div>
+    <label>بعت بسعر مختلف؟ اكتب المبلغ كله (اختياري)<input data-sx="special" type="number" min="0" step="any" inputmode="decimal" placeholder="مثلاً 4000" value="${esc(x.special)}"></label>
     <details class="more-opts"${x.customer || x.phone ? ' open' : ''}><summary>اسم الزبون ورقمه (اختياري)</summary>
       <label>الاسم<input data-sx="customer" value="${esc(x.customer)}"></label><label>التليفون<input data-sx="phone" type="tel" dir="ltr" value="${esc(x.phone)}"></label></details>
     <p class="err" id="serr" role="alert"></p>
@@ -1477,13 +1500,23 @@ async function finishSale() {
   if (S.selling) return;
   const x = S.sale, bad = saleShort(x.lines);
   if (bad) { $('#serr').textContent = bad; return; }
-  const s = saleSum(), items = x.lines.map((l) => ({ product_id: l.id, kind: l.k, qty: l.n, unit_price: priceOf(prod(l.id), l.k) }));
+  const ask = x.lines.find((l) => needSrc(l) && !srcOf(l).cur);
+  if (ask) { $('#serr').textContent = `اختار «${prod(ask.id).title}» من عند مين الأول.`; $(`#scheck [data-ssrc="${ask.id}"]`)?.focus(); return; }
+  const s = saleSum(), made = [], items = x.lines.map((l) => {
+    const i = { product_id: l.id, kind: l.k, qty: l.n, unit_price: priceOf(prod(l.id), l.k) };
+    if (needSrc(l)) {
+      const c = srcOf(l).cur;
+      if (c.e) i.holder = c.e;
+      if (c.made) { i.made = c.made; i.made_oil = !!useOilFor(prod(l.id), c.made); made.push({ id: l.id, e: c.e, n: c.made, g: i.made_oil ? (prod(l.id).oil_g ?? 15) * c.made : 0 }); }
+    }
+    return i;
+  });
   if (items.some((i) => !(i.unit_price > 0))) { $('#serr').textContent = 'فيه منتج من غير سعر، راجع سعره الأول.'; return; }
   if (s.of.gift && x.gift) items.push({ product_id: x.gift, kind: 'tester', qty: 1, unit_price: 0 });
   S.selling = true; $('#sdone').disabled = true; $('#sdone').textContent = 'بيتسجل…';
   let r;
   try {
-    r = await API.rpc('create_order', { p: { source: 'hand', status: 'delivered', customer: x.customer.trim() || null, phone: x.phone.trim() || null, discount: s.offer + s.extra, extra_discount: s.extra, shipping_paid: 0, free_shipping: false, shipping_cost: 0, note: null, items } });
+    r = await API.rpc('create_order', { p: { source: 'hand', status: 'delivered', customer: x.customer.trim() || null, phone: x.phone.trim() || null, discount: s.offer + s.extra, extra_discount: s.extra, shipping_paid: 0, free_shipping: false, shipping_cost: 0, note: s.special ? 'سعر خاص' : null, items } });
   } catch (e) {
     const b = $('#sdone'); if (b) { b.disabled = false; b.textContent = doneTxt(); }
     if ($('#serr')) $('#serr').textContent = `مااتأكدش إنها اتسجلت (${e.message}). بص في تاب الأوردرات قبل ما تدوس تاني.`;
@@ -1491,14 +1524,17 @@ async function finishSale() {
   }
   S.selling = false; S.sale = newSale(); keepSale(); closeModal(); render();
   queuePush(r.touched);
-  toast(`اتسجلت البيعة: ${money(s.total)}`, () => run(async () => { const u = await API.rpc('delete_order', { p_order: r.id }); await reload(); queuePush(u.touched); toast('البيعة اتلغت والمخزون رجع'); }));
+  toast(`اتسجلت البيعة: ${money(s.total)}`, () => run(async () => { const u = await API.rpc('delete_order', { p_order: r.id });
+    for (const m of made) { await API.rpc('adjust_have_by', { p_id: m.id, p_delta: -m.n, p_use_oil: false, p_holder: m.e }); if (m.g) await API.rpc('adjust_oil', { p_id: m.id, p_delta: m.g }); }
+    await reload(); queuePush(u.touched); toast('البيعة اتلغت والمخزون رجع زي ما كان'); }));
   reload().catch(() => {});
 }
 function saleAdd(id, k, d) {
   if (S.selling) return;
   const lines = saleWith(id, k, d);
   if (d > 0) { const bad = saleShort(lines); if (bad) { const m = !$('#modal').hidden && $('#serr'); if (m) m.textContent = bad; else toast(bad); return; } }
-  S.sale.lines = lines; keepSale(); render();
+  const had = S.sale.special; S.sale.lines = lines; S.sale.special = ''; keepSale(); render();
+  if (had && lines.length) toast('العدد اتغيّر، فاكتب السعر الخاص تاني لو لسه عايزه');
   if (!$('#modal').hidden && $('#scheck')) openCheckout();
 }
 
@@ -2746,7 +2782,8 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'sq') { S.sq = t.value; $('#sgrid').outerHTML = sellList(); return; }
-  if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
+  if (t.dataset.ssrc) { const l = S.sale.lines.find((x) => x.id === t.dataset.ssrc && x.k === 'bottle'); if (l) { l.src = t.value; keepSale(); t.closest('.s-src').classList.toggle('ask', !srcOf(l).cur); $('#serr').textContent = ''; } return; }
+  if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sextra').hidden = !!saleSum().special; $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
   if (t.dataset.rpi) { S.rp[t.dataset.rpi] = t.value; rpDraw(); return; }
   if (t.id === 'rpq') { S.rpq = t.value; rpDraw(); return; }
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }

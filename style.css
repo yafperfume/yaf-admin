@@ -381,7 +381,6 @@ main,.card,.sbar{min-width:0;max-width:100%}
 .s-src select{flex:1;min-width:0;padding:7px 9px;color:var(--tx)}
 .s-src.ask span{color:var(--bad);font-weight:700}
 .s-src.ask select{border-color:var(--bad)}
-.extra-disc[hidden]{display:none}
 .s-next{text-align:center;font-weight:700;color:var(--wine2)}
 .s-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--bd);margin-top:8px;padding-top:6px}
 .s-total b{font-size:32px;color:var(--wine)}
@@ -456,3 +455,16 @@ body.has-sell .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 .sm.bad i{background:var(--bad)}.sm.ok i{background:var(--ok)}.sm.info i{background:var(--mut)}
 .sm b{color:var(--wine)}.sm p{margin:2px 0 0;font-size:14px;color:var(--mut)}
 .fill-note.w{background:var(--warnbg);color:var(--warn)}
+
+/* البيع: عناوين الخطوات والمجموعات */
+.s-h{grid-column:1/-1;font-weight:700;color:var(--wine);margin-top:4px}
+.s-h small{font-weight:400;color:var(--mut)}
+.form .s-h{margin-bottom:-6px}
+.s-price{display:grid;gap:10px;margin:0}
+.seg button.on.pick{background:var(--wine2);color:#fff;font-weight:700}
+.s-two{display:flex;gap:8px;align-items:flex-end}
+.s-two .grow{min-width:0}
+.s-two select{width:auto}
+.s-paid .seg{display:flex;margin:0}
+.s-paid .seg button{flex:1;padding:10px 6px}
+.o-paid .seg{margin:0}

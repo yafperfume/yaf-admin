@@ -191,7 +191,7 @@ function demoApi() {
     const o = {
       id: D.seq++, source: p.source || 'other', number: p.number || null, customer: p.customer || null, phone: p.phone || null,
       city: p.city || null, status: p.status || 'sent', discount: +p.discount || 0, extra_discount: +p.extra_discount || 0, shipping_paid: +p.shipping_paid || 0, shipping_cost: p.shipping_cost ?? null,
-      note: p.note || null, created_at: p.created_at || new Date().toISOString(), created_by: p.source === 'shopify' ? 'shopify' : ME,
+      collected: p.collected !== false, note: p.note || null, created_at: p.created_at || new Date().toISOString(), created_by: p.source === 'shopify' ? 'shopify' : ME,
       order_items: (p.items || []).map((it) => {
         const pr = P(it.product_id);
         return { holder: it.holder || null, made: it.made || 0, product_id: it.product_id, title: it.title || pr?.title, kind: it.kind || 'bottle', qty: +it.qty || 1,
@@ -273,6 +273,7 @@ function demoApi() {
         log(p.id, 'have', a.p_delta, g ? 'اتخصم ' + g + ' جم زيت' : null); r = p;
       } else if (fn === 'set_have') { const p = P(a.p_id); const v = Math.max(0, a.p_value); log(p.id, 'count', v - p.have, `كان ${p.have} وبقى ${v}`); p.have = v; r = p; }
       else if (fn === 'adjust_oil') { const p = P(a.p_id); p.oil_stock_g = Math.max(0, p.oil_stock_g + a.p_delta); log(p.id, 'oil', a.p_delta, 'بقى ' + g1(p.oil_stock_g) + ' جم'); r = p; }
+      else if (fn === 'set_collected') { const o = D.orders.find((x) => x.id === a.p_order); o.collected = a.p_yes; log(null, 'money', null, label(o)); }
       else if (fn === 'set_to_ship') { const o = D.orders.find((x) => x.id === a.p_order); o.to_ship = a.p_wait; }
       else if (fn === 'set_oil_count') { const p = P(a.p_id); log(p.id, 'oil', a.p_value - (+p.oil_stock_g || 0), 'وزنة'); p.oil_stock_g = a.p_value; p.oil_counted_at = new Date().toISOString(); r = p; }
       else if (fn === 'adjust_have_by') { const p = P(a.p_id), g = a.p_use_oil && a.p_delta > 0 ? (p.oil_g ?? 15) * a.p_delta : 0; p.have = Math.max(0, p.have + a.p_delta); p.oil_stock_g = p.oil_counted_at ? p.oil_stock_g - g : Math.max(0, p.oil_stock_g - g); log(p.id, 'have', a.p_delta, null); r = p; }
@@ -668,7 +669,7 @@ function monthStats(key) {
   r.other = r.otherManual + r.otherAuto;
   r.net = r.sale - r.fixed - r.ads - r.other;
   // الكاش: اللي دخل فعلًا (أوردرات استلمت) واللي خرج (كل المصروفات)
-  r.cashIn = out.filter((o) => o.status === 'delivered').reduce((a, o) => a + (+o.subtotal || 0) - (+o.discount || 0), 0);
+  r.cashIn = out.filter((o) => o.status === 'delivered' && !OWED(o)).reduce((a, o) => a + (+o.subtotal || 0) - (+o.discount || 0), 0);
   r.cashOut = r.buy + r.other + r.fixed + r.principal + r.ads + r.freeShip;
   const refused = os.filter((o) => o.status === 'refused').length;
   const decided = os.filter((o) => o.status === 'delivered' || o.status === 'refused').length;
@@ -781,13 +782,14 @@ function vHome() {
   const mrow = (t, n, d, sub) => `<details class="mny"><summary><span class="mny-t">${t}<small>${d}</small></span><b class="${n < 0 ? 'neg' : ''}">${money(Math.abs(n))}</b></summary><ul>${sub.map(([x, y]) => `<li><span>${x}</span><b class="${y < 0 ? 'neg' : ''}">${money(y)}</b></li>`).join('')}</ul></details>`;
   const moneyCard = `<div class="card mcard"><div class="row nhead"><b>${esc(mfmt.format(mDate(k)))}</b><span class="grow"></span><span class="muted">${m.bottles} زجاجة · ${m.orders} أوردر</span></div>
     ${mrow(m.net < 0 ? 'خسرنا الشهر ده' : 'كسبنا الشهر ده', m.net, 'اللي بعناه، ناقص كل اللي اتصرف عليه', [['بعنا بـ', m.revenue - m.discount], ['تمن اللي بعناه علينا', -m.cogs], ['شحن دفعناه إحنا', -m.freeShip], [m.principal ? 'مصاريف كل شهر (من القسط الفايدة بس)' : 'مصاريف كل شهر', -m.fixed], ['إعلانات', -m.ads], ['مصاريف تانية (تصوير، معرض...)', -m.other]])}
-    ${mrow(cash < 0 ? 'الفلوس اللي في إيدنا قلّت' : 'الفلوس اللي في إيدنا زادت', cash, cash < 0 ? 'صرفنا أكتر من اللي دخل، ومنه بضاعة لسه عندنا' : 'دخل أكتر من اللي صرفناه', [['دخل من أوردرات وصلت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['مصاريف كل شهر وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن دفعناه إحنا', -m.freeShip]])}
+    ${mrow(cash < 0 ? 'الفلوس اللي في إيدنا قلّت' : 'الفلوس اللي في إيدنا زادت', cash, cash < 0 ? 'صرفنا أكتر من اللي دخل، ومنه بضاعة لسه عندنا' : 'دخل أكتر من اللي صرفناه', [['دخل من أوردرات فلوسها اتحصلت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['مصاريف كل شهر وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن دفعناه إحنا', -m.freeShip]])}
     ${mrow('فلوسنا اللي في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بتمنها علينا مش بسعر البيع`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
     ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
   const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
   // محتاج منك: الحاجات اللي بتبوّظ الحساب لو اتنست
-  const miss = oilMissing(), wait = S.orders.filter(WAIT), onWay = pend.filter((o) => !WAIT(o)), late = onWay.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
+  const owed = S.orders.filter(OWED), miss = oilMissing(), wait = S.orders.filter(WAIT), onWay = pend.filter((o) => !WAIT(o)), late = onWay.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
   const td = [
+    owed.length && [`فلوس لسه ماتحصلتش: <b>${money(owed.reduce((a, o) => a + (+o.total || 0), 0))}</b> · ${owedLine(owed)}`, 'شوف', 'data-a="goowed"'],
     miss.length && [`زيت ناقص له فاتورة: ${miss.slice(0, 3).map((p) => `<bdi>${esc(p.title)}</bdi>`).join('، ')}${miss.length > 3 ? ` و${miss.length - 3} كمان` : ''}`, 'شوف', 'data-a="oilall"'],
     wait.length && [`${wait.length === 1 ? 'أوردر واحد' : wait.length + ' أوردر'} لسه هيتشحن (${money(wait.reduce((a, o) => a + (+o.total || 0), 0))})`, 'شوف', 'data-a="gowait"'],
     onWay.length && [`${onWay.length === 1 ? 'أوردر واحد' : onWay.length + ' أوردر'} في الطريق (${money(onWay.reduce((a, o) => a + (+o.total || 0), 0))})${late ? ` · ${late} متأخر` : ''}`, 'شوف', 'data-a="tab" data-v="orders"'],
@@ -1129,6 +1131,7 @@ function muskLines(o) {
       <select data-pmix="${i.id}" aria-label="نوع المسك في الباكدج" style="width:auto">${Array.from({ length: tot + 1 }, (_, n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${[n ? n + ' ' + nm(a) : '', tot - n ? (tot - n) + ' ' + nm(b) : ''].filter(Boolean).join(' + ')}</option>`).join('')}</select></div>${o.note ? `<p class="muted" style="margin:0">ملاحظة العميل: ${esc(o.note)}</p>` : ''}`;
   }).join('');
 }
+const paidSeg = (yes, a, id = '') => `<div class="seg"><button type="button" class="${yes ? 'on delivered' : ''}" aria-pressed="${yes}" data-a="${a}" data-id="${id}" data-v="1">اتحصلت</button><button type="button" class="${yes ? '' : 'on sent'}" aria-pressed="${!yes}" data-a="${a}" data-id="${id}" data-v="0">لسه ماتحصلتش</button></div>`;
 function orderCard(o) {
   const items = o.items.map((i) => { const p = prod(i.product_id); const gift = i.kind === 'tester' && +i.unit_price === 0;
     return `<div class="oi"><span class="oq">${i.qty}×</span><bdi class="on">${esc(p?.title || i.title || '؟')}</bdi>${i.kind !== 'bottle' ? ` <span class="pill">${KIND_AR[i.kind] || i.kind}</span>` : ''}${gift ? ' <span class="pill gold">هدية</span>' : ''}${nameTag(p)}${og(p)}</div>`; }).join('');
@@ -1144,6 +1147,7 @@ function orderCard(o) {
       <select data-hitem="${i.id}" style="width:auto">${i.holder ? '' : '<option value="">مين؟</option>'}${people().map((e) => `<option value="${e}" ${e === i.holder ? 'selected' : ''}>${esc(who(e))}${S.hold?.[i.product_id]?.[e] ? ' (عنده ' + S.hold[i.product_id][e] + ')' : ''}</option>`).join('')}</select></div>`).join('')}
     <div class="row o-cust"><span class="grow">${([o.customer ? '<b>' + esc(o.customer) + '</b>' : '', esc(o.city || '')].filter(Boolean).join(' · ') + phoneBits(o)).replace(/^ · /, '')}</span><b>${money(o.total)}</b></div>
     <div class="row o-ship"><span class="muted">شحن علينا</span><b>${o.shipping_cost == null ? '—' : money(o.shipping_cost)}</b><span class="muted">${({ zone: 'حسب المحافظة', none: 'بدون شحن', manual: 'مبلغ يدوي' })[shipModeOf(o)]}${o.shipping_cost == null ? ' · لسه ماتحددش' : ''}</span><span class="grow"></span><button class="btn sm" data-a="shipedit" data-id="${o.id}">تعديل</button></div>
+    ${o.status === 'delivered' && !ps ? `<div class="row o-paid"><span class="muted grow">الفلوس${OWED(o) ? ' <b class="neg">' + money(o.total) + ' لسه برّه</b>' : ''}</span>${paidSeg(!OWED(o), 'paid', o.id)}</div>` : ''}
     ${profitRows(o)}
     <div class="row"><div class="seg">${seg}</div>${o.status === 'cancelled' && o.source === 'shopify' ? '<span class="pill">اتلغى من Shopify</span>' : ''}
       <span class="grow"></span><button class="btn sm" data-a="editorder" data-id="${o.id}">تعديل الأوردر</button><button class="btn sm danger" data-a="delorder" data-id="${o.id}" title="مسح الأوردر">مسح</button></div>
@@ -1173,7 +1177,9 @@ const sentAge = (o) => {
   if (WAIT(o)) return d >= 2 ? ` · <span class="pill warn">مستني الشحن ${t}</span>` : ` · مستني الشحن ${t}`;
   return d >= LATE_DAYS ? ` · <span class="pill warn">اتبعت ${t} · متأخر</span>` : ` · اتبعت ${t}`;
 };
-const oIs = (o, k) => (k === 'wait' ? WAIT(o) : k === 'sent' ? o.status === 'sent' && !WAIT(o) : o.status === k);
+const OWED = (o) => o.status === 'delivered' && o.collected === false; // استلم والفلوس لسه ماتحصلتش
+const owedLine = (l) => { const n = [...new Set(l.map((o) => o.customer || o.number || '#' + o.id))]; return n.slice(0, 3).map((x) => `<bdi>${esc(x)}</bdi>`).join('، ') + (n.length > 3 ? ` و${n.length - 3} كمان` : ''); };
+const oIs = (o, k) => (k === 'owed' ? OWED(o) : k === 'wait' ? WAIT(o) : k === 'sent' ? o.status === 'sent' && !WAIT(o) : o.status === k);
 function vOrders() {
   const months = [...new Set(S.orders.map((o) => mKey(o.created_at)))];
   const inMonth = S.omonth === 'all' ? S.orders : S.orders.filter((o) => mKey(o.created_at) === S.omonth);
@@ -1189,7 +1195,7 @@ function vOrders() {
   const late = inMonth.filter((o) => o.status === 'sent' && !WAIT(o) && daysOut(o) >= LATE_DAYS).length;
   return `<div class="row"><button class="btn primary" data-a="neworder">+ أوردر من برّه</button><span class="grow"></span>
     <select id="omonth" style="width:auto"><option value="all">كل الشهور</option>${months.map((k) => `<option value="${k}" ${S.omonth === k ? 'selected' : ''}>${mfmt.format(mDate(k))}</option>`).join('')}</select></div>
-  <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('wait', 'لسه هيتشحن')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}</div>
+  <div class="chips" style="margin-bottom:10px">${chip('all', 'الكل')}${chip('wait', 'لسه هيتشحن')}${chip('sent', 'اتبعت')}${chip('delivered', 'استلم')}${chip('refused', 'رفض')}${chip('cancelled', 'اتلغى')}${S.ofilter === 'owed' || inMonth.some(OWED) ? chip('owed', 'فلوسه لسه') : ''}</div>
   ${late && S.ofilter !== 'sent' ? `<div class="card low" style="margin-bottom:10px"><b>${late} أوردر اتبعت من ${LATE_DAYS} أيام أو أكتر ولسه مااستلمش.</b> <a href="#" data-a="ofilter" data-v="sent">شوفهم</a> وكلّم الشحن أو العميل.</div>` : ''}
   ${S.ofilter === 'sent' && list.length ? '<p class="muted" style="margin:0 0 8px">الأقدم فوق. أول ما العميل يستلم دوس "استلم"، ولو رفض دوس "رفض".</p>' : ''}
   ${sumCard}
@@ -1372,7 +1378,7 @@ const MEN = new Set(["15504593322135", "15504594665623", "15504594600087", "1550
 const WOMEN = new Set(["15504593453207", "15504593485975", "15504594534551", "15504594567319", "15504595124375", "15504698146967", "15504698179735", "15504698278039", "15504698409111", "15522796044439", "15522796142743"]);
 const genderOf = (p) => (byG(p) ? 'musk' : MEN.has(p.id) ? 'm' : WOMEN.has(p.id) ? 'w' : 'u');
 const GENDER_AR = { m: 'رجالي', w: 'حريمي', u: 'للجنسين', musk: 'مسك' };
-const newSale = () => ({ lines: [], gift: '', extra: '', unit: 'egp', special: '', customer: '', phone: '' });
+const newSale = () => ({ lines: [], gift: '', extra: '', unit: 'egp', special: '', mode: 'normal', paid: '1', customer: '', phone: '' });
 S.sale = newSale(); S.sq = ''; S.sfilter = 'all';
 const saleKey = () => 'yafSale:' + myEmail();
 function keepSale() { try { if (S.sale.lines.length) localStorage.setItem(saleKey(), JSON.stringify({ at: Date.now(), sale: S.sale })); else localStorage.removeItem(saleKey()); } catch (_) {} }
@@ -1426,9 +1432,9 @@ function saleSum() {
     if (l.k === 'bottle' && !isPack(p)) { n += l.n; bsub += v; } // العروض على زجاجات الـ50 مل بس
   }
   const of = handOffer(n), offer = offerAmt(bsub, of.pct, true), base = sub - offer;
-  const x = Math.max(0, +S.sale.extra || 0), extra = Math.min(base, S.sale.unit === 'pct' ? Math.round(base * Math.min(x, 100) / 100) : x);
+  const x = S.sale.mode === 'extra' ? Math.max(0, +S.sale.extra || 0) : 0, extra = Math.min(base, S.sale.unit === 'pct' ? Math.round(base * Math.min(x, 100) / 100) : x);
   // سعر خاص: المبلغ اللي اتقبض فعلاً للبيعة كلها. الفرق عن السعر بعد العرض = خصم إضافي (ولو أعلى من السعر بيتسجل زيادة)
-  const sp = Math.max(0, +S.sale.special || 0);
+  const sp = S.sale.mode === 'special' ? Math.max(0, +S.sale.special || 0) : 0;
   if (sp) return { n, pieces, sub, of, offer: Math.min(offer, sub - sp), extra: Math.max(0, base - sp), total: sp, special: sp, normal: base };
   return { n, pieces, sub, of, offer, extra, total: base - extra, special: 0, normal: base };
 }
@@ -1440,7 +1446,7 @@ function offerStrip() {
 function sellCard(p) {
   const mus = byG(p), none = kindsOf(p).filter((k) => k !== 'tester').every((k) => availOf(p, k) <= 0);
   const mine = S.hold?.[p.id]?.[myEmail()] || 0, a = availOf(p);
-  const stock = isPack(p) ? (a > 0 ? `المتاح ${a}` : 'خلص') : isMusk(p) ? (none ? 'خلص' : `المتاح ${availOf(p, 'tola')} تولة أو ${a} برفان`) : a > 0 ? `المتاح ${a} · معاك ${mine}` : 'مفيش منه متسجل · لو بعته دوس + وهيتسجل عند الحساب';
+  const stock = isPack(p) ? (a > 0 ? `المتاح ${a}` : 'خلص') : isMusk(p) ? (none ? 'خلص' : `المتاح ${availOf(p, 'tola')} تولة أو ${a} برفان`) : a > 0 ? (mine ? `معاك ${mine}${a > mine ? ` · المتاح كله ${a}` : ''}` : 'عند ' + people().filter((e) => S.hold?.[p.id]?.[e] > 0).map((e) => `${esc(who(e))} ${S.hold[p.id][e]}`).join('، ')) : 'لو بعته دوس + وهيتسجل عند الحساب';
   return `<div class="card s-card${none ? ' s-none' : ''}">
     <div class="row"><div class="grow"><bdi class="p-name">${esc(p.title)}</bdi>${!mus && origOf(p) ? `<div class="p-sub">مستوحى من: <bdi>${esc(origOf(p))}</bdi></div>` : ''}</div><span class="pill">${GENDER_AR[genderOf(p)]}</span></div>
     <div class="s-kinds">${kindsOf(p).map((k) => { const q = saleQty(p.id, k), off = k !== 'tester' && byG(p) && availOf(p, k) <= 0; return `<div class="s-kind${q ? ' on' : ''}"><div class="grow"><span>${kindName(p, k).replace(/ \d+ مل/, '')}</span><b>${money(priceOf(p, k))}</b></div>${q ? `<button data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${q}</b>` : ''}<button class="plus" data-a="sadd" data-id="${p.id}" data-k="${k}" data-d="1" aria-label="زوّد ${kindName(p, k)}"${off ? ' disabled' : ''}>+</button></div>`; }).join('')}</div>
@@ -1449,10 +1455,10 @@ function sellCard(p) {
 function sellList() {
   const f = S.sfilter, q = S.sq.trim();
   const ok = (p) => { const g = genderOf(p); return f === 'all' || g === f || (g === 'u' && (f === 'm' || f === 'w')); };
-  const stock = (p) => kindsOf(p).some((k) => k !== 'tester' && availOf(p, k) > 0);
-  const list = sellable().filter((p) => (q ? qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')) : ok(p)))
-    .sort((a, b) => stock(b) - stock(a) || a.title.localeCompare(b.title));
-  return `<div id="sgrid" class="s-grid">${list.length ? list.map(sellCard).join('') : '<div class="empty">مفيش عطر بالاسم ده</div>'}</div>`;
+  const grp = (p) => (byG(p) ? 2 : (S.hold?.[p.id]?.[myEmail()] || 0) > 0 && availOf(p) > 0 ? 0 : availOf(p) > 0 ? 1 : 3);
+  const list = sellable().filter((p) => (q ? qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')) : ok(p))).sort((a, b) => a.title.localeCompare(b.title));
+  const html = ['معاك', 'عند شركائك', 'المسك', 'مش متسجل في المخزون'].map((t, i) => { const l = list.filter((p) => grp(p) === i); return l.length ? `<div class="s-h">${t} <small>${l.length}</small></div>${l.map(sellCard).join('')}` : ''; }).join('');
+  return `<div id="sgrid" class="s-grid">${html || '<div class="empty">مفيش عطر بالاسم ده</div>'}</div>`;
 }
 function vSell() {
   const chip = (k, t) => `<button class="chip ${S.sfilter === k ? 'on' : ''}" data-a="sfilter" data-v="${k}">${t}</button>`;
@@ -1479,20 +1485,25 @@ function saleTotals() {
     ${s.extra ? `<div class="row pos"><span class="grow">خصم إضافي</span><span>− ${money(s.extra)}</span></div>` : ''}
     <div class="s-total"><span>المطلوب</span><b>${money(s.total)}</b></div>`;
 }
-const doneTxt = () => 'تم البيع · ' + money(saleSum().total);
+const doneTxt = () => 'سجّل البيعة · ' + money(saleSum().total);
 function openCheckout() {
   if (!S.sale.lines.length) { closeModal(); return; }
   const x = S.sale, s = saleSum(), nx = nextOffer(s.n);
   openModal(`<h3>الحساب</h3><div class="form" id="scheck">
+    <div class="s-h">الأزايز</div>
     <div class="card">${x.lines.map((l) => { const p = prod(l.id); return `<div class="s-line"><div class="grow"><bdi>${esc(p.title)}</bdi><div class="p-sub">${kindName(p, l.k)} · ${money(priceOf(p, l.k))}</div></div><button data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="-1" aria-label="شيل واحدة">−</button><b class="s-q">${l.n}</b><button class="plus" data-a="sadd" data-id="${l.id}" data-k="${l.k}" data-d="1" aria-label="زوّد واحدة">+</button>${srcPick(l)}</div>`; }).join('')}</div>
     ${s.n && nx ? `<div class="s-next">${nx}</div>` : ''}
-    ${s.of.gift ? `<label class="gift-box">🎁 التستر الهدية: اختار الريحة<select data-sx="gift"><option value="">لسه ماختارش</option>${sellable().filter((p) => !byG(p)).map((p) => `<option value="${p.id}"${x.gift === p.id ? ' selected' : ''}>${optName(p)}</option>`).join('')}</select></label>` : ''}
-    <div class="extra-disc" id="sextra"${s.special ? ' hidden' : ''}><label class="grow">خصم إضافي<input data-sx="extra" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${esc(x.extra)}"></label>
-      <label>بـ<select data-sx="unit"><option value="egp">جنيه</option><option value="pct"${x.unit === 'pct' ? ' selected' : ''}>%</option></select></label></div>
-    <div id="stot" class="card">${saleTotals()}</div>
-    <label>بعت بسعر مختلف؟ اكتب المبلغ كله (اختياري)<input data-sx="special" type="number" min="0" step="any" inputmode="decimal" placeholder="مثلاً 4000" value="${esc(x.special)}"></label>
-    <details class="more-opts"${x.customer || x.phone ? ' open' : ''}><summary>اسم الزبون ورقمه (اختياري)</summary>
-      <label>الاسم<input data-sx="customer" value="${esc(x.customer)}"></label><label>التليفون<input data-sx="phone" type="tel" dir="ltr" value="${esc(x.phone)}"></label></details>
+    ${s.of.gift ? `<div class="s-h">الهدية</div><label class="gift-box">🎁 تستر ببلاش: اختار الريحة<select data-sx="gift"><option value="">لسه ماختارش</option>${sellable().filter((p) => !byG(p)).map((p) => `<option value="${p.id}"${x.gift === p.id ? ' selected' : ''}>${optName(p)}</option>`).join('')}</select></label>` : ''}
+    <div class="s-h">السعر</div>
+    <div class="card s-price"><div class="seg kinds">${[['normal', 'السعر العادي'], ['extra', 'خصم إضافي'], ['special', 'سعر خاص']].map(([k, t]) => `<button type="button" class="${x.mode === k ? 'on pick' : ''}" aria-pressed="${x.mode === k}" data-a="smode" data-v="${k}">${t}</button>`).join('')}</div>
+      ${x.mode === 'extra' ? `<div class="s-two"><label class="grow">الخصم<input data-sx="extra" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${esc(x.extra)}"></label><label>بـ<select data-sx="unit"><option value="egp">جنيه</option><option value="pct"${x.unit === 'pct' ? ' selected' : ''}>%</option></select></label></div>` : ''}
+      ${x.mode === 'special' ? `<label>المبلغ كله للبيعة دي<input data-sx="special" type="number" min="0" step="any" inputmode="decimal" placeholder="مثلاً 4000" value="${esc(x.special)}"></label>` : ''}
+      <div id="stot">${saleTotals()}</div></div>
+    <div class="s-h">الفلوس</div>
+    <div class="s-paid">${paidSeg(x.paid !== '0', 'spaid')}</div>
+    ${x.paid === '0' ? `<div class="s-two"><label class="grow">مين عليه الفلوس؟<input data-sx="customer" value="${esc(x.customer)}"></label><label class="grow">التليفون<input data-sx="phone" type="tel" dir="ltr" value="${esc(x.phone)}"></label></div>`
+    : `<details class="more-opts"${x.customer || x.phone ? ' open' : ''}><summary>اسم الزبون ورقمه (اختياري)</summary>
+      <label>الاسم<input data-sx="customer" value="${esc(x.customer)}"></label><label>التليفون<input data-sx="phone" type="tel" dir="ltr" value="${esc(x.phone)}"></label></details>`}
     <p class="err" id="serr" role="alert"></p>
     <div class="row s-foot"><button class="btn danger" data-a="sclear">فضّي</button><button class="btn" data-a="close">رجوع</button><button class="btn primary grow" id="sdone" data-a="sdone">${doneTxt()}</button></div></div>`, false);
 }
@@ -1502,6 +1513,7 @@ async function finishSale() {
   if (bad) { $('#serr').textContent = bad; return; }
   const ask = x.lines.find((l) => needSrc(l) && !srcOf(l).cur);
   if (ask) { $('#serr').textContent = `اختار «${prod(ask.id).title}» من عند مين الأول.`; $(`#scheck [data-ssrc="${ask.id}"]`)?.focus(); return; }
+  if (x.mode === 'special' && !(+x.special > 0)) { $('#serr').textContent = 'اكتب المبلغ في «سعر خاص»، أو ارجع لـ«السعر العادي».'; return; }
   const s = saleSum(), made = [], items = x.lines.map((l) => {
     const i = { product_id: l.id, kind: l.k, qty: l.n, unit_price: priceOf(prod(l.id), l.k) };
     if (needSrc(l)) {
@@ -1516,7 +1528,7 @@ async function finishSale() {
   S.selling = true; $('#sdone').disabled = true; $('#sdone').textContent = 'بيتسجل…';
   let r;
   try {
-    r = await API.rpc('create_order', { p: { source: 'hand', status: 'delivered', customer: x.customer.trim() || null, phone: x.phone.trim() || null, discount: s.offer + s.extra, extra_discount: s.extra, shipping_paid: 0, free_shipping: false, shipping_cost: 0, note: s.special ? 'سعر خاص' : null, items } });
+    r = await API.rpc('create_order', { p: { source: 'hand', status: 'delivered', customer: x.customer.trim() || null, phone: x.phone.trim() || null, discount: s.offer + s.extra, extra_discount: s.extra, shipping_paid: 0, free_shipping: false, shipping_cost: 0, note: s.special ? 'سعر خاص' : null, collected: x.paid !== '0', items } });
   } catch (e) {
     const b = $('#sdone'); if (b) { b.disabled = false; b.textContent = doneTxt(); }
     if ($('#serr')) $('#serr').textContent = `مااتأكدش إنها اتسجلت (${e.message}). بص في تاب الأوردرات قبل ما تدوس تاني.`;
@@ -1524,7 +1536,7 @@ async function finishSale() {
   }
   S.selling = false; S.sale = newSale(); keepSale(); closeModal(); render();
   queuePush(r.touched);
-  toast(`اتسجلت البيعة: ${money(s.total)}`, () => run(async () => { const u = await API.rpc('delete_order', { p_order: r.id });
+  toast(`اتسجلت البيعة: ${money(s.total)}${x.paid === '0' ? ' · الفلوس لسه' : ''}`, () => run(async () => { const u = await API.rpc('delete_order', { p_order: r.id });
     for (const m of made) { await API.rpc('adjust_have_by', { p_id: m.id, p_delta: -m.n, p_use_oil: false, p_holder: m.e }); if (m.g) await API.rpc('adjust_oil', { p_id: m.id, p_delta: m.g }); }
     await reload(); queuePush(u.touched); toast('البيعة اتلغت والمخزون رجع زي ما كان'); }));
   reload().catch(() => {});
@@ -1534,7 +1546,7 @@ function saleAdd(id, k, d) {
   const lines = saleWith(id, k, d);
   if (d > 0) { const bad = saleShort(lines); if (bad) { const m = !$('#modal').hidden && $('#serr'); if (m) m.textContent = bad; else toast(bad); return; } }
   const had = S.sale.special; S.sale.lines = lines; S.sale.special = ''; keepSale(); render();
-  if (had && lines.length) toast('العدد اتغيّر، فاكتب السعر الخاص تاني لو لسه عايزه');
+  if (had && S.sale.mode === 'special' && lines.length) toast('العدد اتغيّر، فاكتب السعر الخاص تاني لو لسه عايزه');
   if (!$('#modal').hidden && $('#scheck')) openCheckout();
 }
 
@@ -1613,7 +1625,7 @@ function vReport() {
   <b>ليه الزيت والخامات اللي اشتريناها مش بتتخصم من المكسب؟</b> عشان ماتتخصمش مرتين: تمن الزيت والإزاز والعلبة بيتخصم فعلًا جوه "تمن اللي بعناه علينا" لكل زجاجة بتتباع. مثال: اشتريت زيت بـ 3,000 وعملت منه 10 زجاجات، وبعت 4 بس. الربح بيتخصم منه تكلفة الـ4 دول، والـ6 الباقيين لسه على الرف بفلوسهم (مش خسارة). الفلوس اللي خرجت فعلًا من جيبك تلاقيها في كارت <b>"الفلوس اللي في إيدنا"</b> تحت.</p>
   <h2>${esc(mfmt.format(mDate(sel)))} <small>${st.orders} أوردر · ${st.bottles} زجاجة · ${st.testers} تستر${st.tolas ? ' · ' + st.tolas + ' تولة' : ''} · رفض ${st.refused}${st.refuseRate != null ? ' (' + Math.round(st.refuseRate * 100) + '%)' : ''}</small></h2>
   <div class="card cash"><b>الفلوس اللي في إيدنا: دخل كام وخرج كام؟</b>
-    <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات استلمت)</span><b class="pos">${money(st.cashIn)}</b></div>
+    <div class="row" style="margin-top:6px"><span class="grow">دخل (أوردرات فلوسها اتحصلت)</span><b class="pos">${money(st.cashIn)}</b></div>
     <div class="row"><span class="grow">خرج: زيت وخامات ${fmt(st.buy)} + مصاريف كل شهر ${fmt(st.fixed + st.principal)}${st.principal ? ' (بالقسط كله)' : ''} + إعلانات ${fmt(st.ads)} + تانية ${fmt(st.other)} + شحن دفعناه إحنا ${fmt(st.freeShip)}</span><b class="neg">${money(st.cashOut)}</b></div>
     <div class="row" style="border-top:1px solid var(--bd);padding-top:6px"><span class="grow">الفرق</span><b class="${st.cashIn - st.cashOut < 0 ? 'neg' : 'pos'}">${money(st.cashIn - st.cashOut)}</b></div>
     <p class="muted" style="margin:6px 0 0">الفرق ده غير المكسب: لو اشتريت زيت كتير الشهر ده، الفلوس اللي في إيدك هتقل، بس الزيت لسه عندك وهيتباع.</p></div>
@@ -2608,6 +2620,10 @@ document.addEventListener('click', (e) => {
     case 'filter': S.filter = v; render(); syncUrl(); break;
     case 'whosel': S.whoSel = S.whoSel === v ? '' : v; render(); break;
     case 'whomove': { const p = prod(id), from = el.dataset.from; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
+    case 'goowed': S.view = 'orders'; S.omonth = 'all'; S.ofilter = 'owed'; render(); scrollTo(0, 0); break;
+    case 'paid': { const o = S.orders.find((x) => x.id === +id); if (!o || OWED(o) === (v === '0')) break; run(async () => { await API.rpc('set_collected', { p_order: +id, p_yes: v === '1' }); await reload(); toast(v === '1' ? 'الفلوس اتحصلت ✓' : 'اتسجل إن الفلوس لسه ماتحصلتش'); }); break; }
+    case 'smode': S.sale.mode = v; keepSale(); openCheckout(); renderSellBar(); $('#scheck [data-sx="' + v + '"]')?.focus(); break;
+    case 'spaid': S.sale.paid = v; keepSale(); openCheckout(); break;
     case 'ofilter': S.ofilter = v; render(); break;
     case 'rmonth': S.rmonth = v; render(); break;
     case 'open': S.open = S.open === id ? null : id; render(); break;
@@ -2783,7 +2799,7 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'sq') { S.sq = t.value; $('#sgrid').outerHTML = sellList(); return; }
   if (t.dataset.ssrc) { const l = S.sale.lines.find((x) => x.id === t.dataset.ssrc && x.k === 'bottle'); if (l) { l.src = t.value; keepSale(); t.closest('.s-src').classList.toggle('ask', !srcOf(l).cur); $('#serr').textContent = ''; } return; }
-  if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sextra').hidden = !!saleSum().special; $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
+  if (t.dataset.sx) { S.sale[t.dataset.sx] = t.value; keepSale(); $('#stot').innerHTML = saleTotals(); $('#sdone').textContent = doneTxt(); renderSellBar(); return; }
   if (t.dataset.rpi) { S.rp[t.dataset.rpi] = t.value; rpDraw(); return; }
   if (t.id === 'rpq') { S.rpq = t.value; rpDraw(); return; }
   if (t.id === 'q') { S.q = t.value; const box = $('#slist'); if (S.view === 'stock' && box) { const tmp = document.createElement('div'); tmp.innerHTML = vStock(); box.replaceWith(tmp.querySelector('#slist')); } else render(); return; }

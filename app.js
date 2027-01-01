@@ -1908,7 +1908,7 @@ function readPlan(wb) {
   }
   if (!list.length) throw new Error('جدول العطور فاضي');
   // الأرقام العامة
-  const lab = (sheet, re) => { const r = (sheet || []).find((x) => x && re.test(String(x[0] ?? ''))); return r && typeof r[1] === 'number' ? r[1] : null; };
+  const lab = (sheet, re) => { const r = (sheet || []).find((x) => x && typeof x[1] === 'number' && re.test(String(x[0] ?? ''))); return r ? r[1] : null; }; // لازم جنبه رقم: سطور الشرح فيها نفس الكلام
   const A = rows('افتراضات'), T = rows('التسترات');
   const sum = (vals) => (vals.every((v) => typeof v === 'number') ? Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100 : null);
   const st = {};

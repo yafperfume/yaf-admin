@@ -277,6 +277,7 @@ function demoApi() {
       else if (fn === 'set_to_ship') { const o = D.orders.find((x) => x.id === a.p_order); o.to_ship = a.p_wait; }
       else if (fn === 'set_oil_count') { const p = P(a.p_id); log(p.id, 'oil', a.p_value - (+p.oil_stock_g || 0), 'وزنة'); p.oil_stock_g = a.p_value; p.oil_counted_at = new Date().toISOString(); r = p; }
       else if (fn === 'adjust_have_by') { const p = P(a.p_id), g = a.p_use_oil && a.p_delta > 0 ? (p.oil_g ?? 15) * a.p_delta : 0; p.have = Math.max(0, p.have + a.p_delta); p.oil_stock_g = p.oil_counted_at ? p.oil_stock_g - g : Math.max(0, p.oil_stock_g - g); log(p.id, 'have', a.p_delta, null); r = p; }
+      else if (fn === 'transfer_bottles') { r = a.p_items.map((i) => { const H = (D.hold ||= {}), h = (H[i.id] ||= {}), mkn = Math.max(0, i.n - (h[a.p_from] || 0)); P(i.id).have += mkn; h[a.p_from] = (h[a.p_from] || 0) + mkn - i.n; h[a.p_to] = (h[a.p_to] || 0) + i.n; return { id: i.id, n: i.n, made: mkn, g: 0 }; }); log(null, 'move', r.reduce((x, i) => x + i.n, 0), 'نقل'); }
       else if (fn === 'create_order') r = mk(a.p);
       else if (fn === 'add_purchase') r = addPurchase(a.p);
       else if (fn === 'import_sheet') {
@@ -387,7 +388,7 @@ function describe(l) {
   switch (l.what) {
     case 'have': return l.delta > 0 ? `<b>${n}</b> عبّى ${l.delta} زجاجة <b>${t}</b>${l.note ? ' · ' + note : ''}` : `<b>${n}</b> نقّص "عندنا" من <b>${t}</b> ${signed(l.delta)}${l.note ? ' · ' + note : ''}`;
     case 'count': return `<b>${n}</b> عمل جرد <b>${t}</b>: ${note}`;
-    case 'move': return `<b>${n}</b> <b>${t}</b>: ${note}`;
+    case 'move': return t ? `<b>${n}</b> <b>${t}</b>: ${note}` : `<b>${n}</b>: ${note}`;
     case 'holder': return `<b>${n}</b> <b>${t}</b>: ${note}`;
     case 'oil': return `<b>${n}</b> عدّل زيت <b>${t}</b> ${signed(l.delta)} جم · ${note}`;
     case 'order_new': {
@@ -785,7 +786,7 @@ function vHome() {
     ${mrow(cash < 0 ? 'الفلوس اللي في إيدنا قلّت' : 'الفلوس اللي في إيدنا زادت', cash, cash < 0 ? 'صرفنا أكتر من اللي دخل، ومنه بضاعة لسه عندنا' : 'دخل أكتر من اللي صرفناه', [['دخل من أوردرات فلوسها اتحصلت', m.cashIn], ['زيت وخامات اشتريناها', -m.buy], ['مصاريف كل شهر وإعلانات وتانية', -(m.fixed + m.ads + m.other)], ...(m.principal ? [['جزء من القرض رجع', -m.principal]] : []), ['شحن دفعناه إحنا', -m.freeShip]])}
     ${mrow('فلوسنا اللي في البضاعة', inv, `${fmt(total)} زجاجة على الرف، بتمنها علينا مش بسعر البيع`, [['زجاجات جاهزة', shelfValue()], ...(waitVal ? [['محجوز لأوردرات لسه هتتشحن', waitVal]] : []), ...(oilVal ? [['زيت لسه ماتعبّاش', oilVal]] : [])])}
     ${hold ? `<div class="mny-h">الزجاجات عند: ${hold}</div>` : ''}${rpHomeLine()}</div>`;
-  const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>`;
+  const quick = `<div class="qbar"><button data-a="qsell">بيعة</button><button data-a="qfill">عبّينا</button><button data-a="qbuy">اشترينا</button><button data-a="qexp">مصروف</button></div>${moveBtn()}`;
   // محتاج منك: الحاجات اللي بتبوّظ الحساب لو اتنست
   const owed = S.orders.filter(OWED), miss = oilMissing(), wait = S.orders.filter(WAIT), onWay = pend.filter((o) => !WAIT(o)), late = onWay.filter((o) => Date.now() - new Date(o.created_at) > 5 * 864e5).length;
   const td = [
@@ -981,11 +982,61 @@ function whoView(q) {
       <div class="p-sub">عند <bdi>${esc(who(ship))}</bdi> ${nOf(p, ship)} · ${others(p)}</div></span>
       <span class="row" style="gap:6px">${cols.slice(1).map((e) => `<button class="btn" data-a="whomove" data-id="${p.id}" data-from="${esc(ship)}" data-v="${esc(e)}">+1 لـ <bdi>${esc(who(e))}</bdi></button>`).join('')}</span></li>`).join('')}</ul></details>` : '';
   const fchip = (k, t) => `<button class="chip ${sel === k ? 'on' : ''}" data-a="whosel" data-v="${esc(k)}">${t}</button>`;
-  return `<div class="who-grid">${cards}</div>
+  return `${moveBtn()}<div class="who-grid">${cards}</div>
   ${sugBox}
   <div class="chips" style="padding:0 0 8px">${fchip('', 'كل العطور')}${cols.map((e) => fchip(e, 'اللي مع ' + esc(who(e)))).join('')}${fchip('alone', 'عند واحد بس')}</div>
   ${table}
   <p class="muted">دوس على أي رقم عشان تنقل زجاجات من حد لحد، أو تكتب الجرد الحقيقي اللي معاه.</p>`;
+}
+// ---------- تحويل / استلمت: أزايز بين الشركاء ----------
+const moveBtn = () => (people().filter((e) => e !== myEmail()).length ? '<button class="btn mv-open" data-a="mvopen">تحويل أو استلام أزايز</button>' : '');
+const mvOther = () => people().filter((e) => e !== myEmail());
+const mvFrom = (x) => (x.dir === 'in' ? x.who : myEmail());
+const mvHas = (x, id) => S.hold?.[id]?.[mvFrom(x)] || 0;
+const mvTotal = (x) => Object.values(x.lines).reduce((a, n) => a + n, 0);
+function mvRow(x, p) {
+  const n = x.lines[p.id] || 0, h = mvHas(x, p.id), nw = Math.max(0, n - h), me = x.dir === 'out';
+  return `<div class="nrow mv-row${n ? ' on' : ''}"><span class="n-info"><bdi class="p-name">${esc(p.title)}</bdi>
+    <div class="p-sub">${h ? `${me ? 'معاك' : 'مع ' + `<bdi>${esc(who(x.who))}</bdi>`} ${h}` : `مش متسجل ${me ? 'عندك' : 'عنده'}`}${nw ? ` · <b class="mv-new">${nw === 1 ? 'واحدة هتتسجل' : nw + ' هيتسجلوا'} دلوقتي</b>` : ''}</div></span>
+    ${n ? `<button class="mv-b" data-a="mvadd" data-id="${p.id}" data-d="-1" aria-label="شيل واحدة">−</button><b class="mv-q">${n}</b>` : ''}<button class="mv-b plus" data-a="mvadd" data-id="${p.id}" data-d="1" aria-label="زوّد ${esc(p.title)}">+</button></div>`;
+}
+function mvList(x) {
+  // اللي اخترته بيفضل مكانه عشان الزرار مايتنقلش تحت إيدك، واللي مش ظاهر في البحث بيتحط فوق
+  const q = x.q.trim(), all = S.products.filter((p) => !byG(p) && (!isOff(p) || x.lines[p.id] || mvHas(x, p.id) > 0));
+  const hit = (p) => (q ? qMatch(q, p.title + ' ' + (p.original || '') + ' ' + (p.handle || '')) : mvHas(x, p.id) > 0);
+  const rows = [...all.filter((p) => x.lines[p.id] && !hit(p)), ...all.filter(hit).sort((a, b) => mvHas(x, b.id) - mvHas(x, a.id) || a.title.localeCompare(b.title))];
+  return rows.map((p) => mvRow(x, p)).join('') || `<div class="empty">${q ? 'مفيش عطر بالاسم ده' : 'مفيش أزايز متسجلة هنا. اكتب اسم العطر فوق.'}</div>`;
+}
+function mvPaint() {
+  const x = S.mv; if (!x || !$('#mvl')) return;
+  $('#mvl').innerHTML = mvList(x);
+  const n = mvTotal(x), b = $('#mvsave');
+  b.disabled = !n || x.busy;
+  b.innerHTML = n ? `${x.dir === 'in' ? 'استلمت' : 'حوّل'} ${n === 1 ? 'زجاجة' : n === 2 ? 'زجاجتين' : n < 11 ? n + ' أزايز' : n + ' زجاجة'} ${x.dir === 'in' ? 'من' : 'لـ'} <bdi>${esc(who(x.who))}</bdi>` : 'دوس + على العطر';
+}
+function mvOpen() {
+  const x = S.mv, seg = (v, t) => `<button type="button" class="${x.dir === v ? 'on pick' : ''}" aria-pressed="${x.dir === v}" data-a="mvdir" data-v="${v}">${t}</button>`;
+  openModal(`<div class="row"><h3 class="grow" style="margin:0">أزايز بينك وبين شركائك</h3><button class="btn sm" data-a="close">قفل</button></div>
+    <div class="seg kinds" style="margin:10px 0">${seg('out', 'تحويل لـ')}${seg('in', 'استلمت من')}</div>
+    <div class="seg kinds">${mvOther().map((e) => `<button type="button" class="${x.who === e ? 'on pick' : ''}" aria-pressed="${x.who === e}" data-a="mvwho" data-v="${esc(e)}"><bdi>${esc(who(e))}</bdi></button>`).join('')}</div>
+    <input id="mvq" type="search" dir="auto" placeholder="اسم العطر…" value="${esc(x.q)}" autocomplete="off" aria-label="دوّر على عطر" style="margin-top:10px">
+    <div class="list" id="mvl"></div>
+    <div class="mv-foot"><button class="btn primary" id="mvsave" data-a="mvsave"></button></div>`, false);
+  $('#mvq').oninput = (e) => { x.q = e.target.value; mvPaint(); };
+  mvPaint();
+}
+async function mvSave() {
+  const x = S.mv; if (!x || x.busy || !mvTotal(x)) return;
+  x.busy = true; mvPaint();
+  const from = mvFrom(x), to = x.dir === 'in' ? myEmail() : x.who, n = mvTotal(x);
+  const items = Object.entries(x.lines).map(([id, k]) => ({ id, n: k, oil: !!useOilFor(prod(id), Math.max(0, k - mvHas(x, id))) }));
+  try {
+    const r = await API.rpc('transfer_bottles', { p_from: from, p_to: to, p_items: items });
+    S.mv = null; closeModal();
+    const made = (r || []).filter((i) => i.made > 0).map((i) => i.id);
+    await reload(); queuePush(made);
+    toast(`اتنقل ${n} من ${who(from)} لـ ${who(to)} ✓`, () => run(async () => { await API.rpc('transfer_undo', { p_from: from, p_to: to, p_items: r }); await reload(); queuePush(made); toast('رجعنا كل حاجة زي ما كانت ✓'); }));
+  } catch (e) { x.busy = false; mvPaint(); toast('ماتسجلش: ' + e.message); }
 }
 // ---------- البحث: عربي أو إنجليزي، بالنطق (ديزرت = Desert) ----------
 function qSkel(t) {
@@ -2618,6 +2669,11 @@ document.addEventListener('click', (e) => {
     case 'sclear': if (!S.selling) { S.sale = newSale(); keepSale(); closeModal(); render(); } break;
     case 'sdone': finishSale(); break;
     case 'filter': S.filter = v; render(); syncUrl(); break;
+    case 'mvopen': S.mv = { dir: 'out', who: mvOther()[0], q: '', lines: {} }; mvOpen(); break;
+    case 'mvdir': if (S.mv && !S.mv.busy && S.mv.dir !== v) { S.mv.dir = v; mvOpen(); } break;
+    case 'mvwho': if (S.mv && !S.mv.busy) { S.mv.who = v; mvOpen(); } break;
+    case 'mvadd': { const x = S.mv; if (!x || x.busy) break; const n = Math.max(0, (x.lines[id] || 0) + +el.dataset.d); if (n) x.lines[id] = n; else delete x.lines[id]; mvPaint(); break; }
+    case 'mvsave': mvSave(); break;
     case 'whosel': S.whoSel = S.whoSel === v ? '' : v; render(); break;
     case 'whomove': { const p = prod(id), from = el.dataset.from; if (!p || !from) break; S.whoSugOpen = true; run(async () => { await API.rpc('move_holding', { p_id: id, p_from: from, p_to: v, p_n: 1 }); await reload(); toast(`اتنقلت زجاجة ${p.title} من ${who(from)} لـ ${who(v)} ✓`); }); break; }
     case 'goowed': S.view = 'orders'; S.omonth = 'all'; S.ofilter = 'owed'; render(); scrollTo(0, 0); break;
